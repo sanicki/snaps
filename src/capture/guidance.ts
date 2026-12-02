@@ -1,47 +1,75 @@
 /**
- * The capture sequence: frame 1 straight on, then one frame tilted toward
- * each of four targets so the glare moves across the print.
+ * The capture sequence, PhotoScan-style: frame 1 straight on, taken with the
+ * capture button (the user decides the photo is framed), then one frame
+ * per dot, taken automatically. Four dots sit on the photo itself, a quarter of the way in from
+ * each corner, and move with it. The user moves the phone until the fixed
+ * circle in the center of the screen covers a dot, which tilts the view so
+ * the glare moves across the print. Dots can be taken in any order.
  *
- * Tilt is judged from the image itself, not motion sensors: tilting the
- * phone toward a target slides the print the opposite way in the frame, so
- * the reticle is the print's displacement from where it sat in frame 1,
- * mirrored. This works the same on phones, webcams and the fake test
- * camera, and needs no motion-sensor permission (iOS asks for one).
+ * Positions are normalized to the preview frame (0..1); distances to the
+ * screen center are measured in units of the frame's shorter side so the
+ * circle is round on any aspect ratio.
  */
-import type { Point } from '../cv/geometry.ts';
+import { applyHomography, type Homography, type Point, type Quad } from '../cv/geometry.ts';
 
 export const TOTAL_FRAMES = 5;
 export const MIN_FRAMES = 3;
+export const DOT_COUNT = 4;
 
-export interface Target {
-  readonly name: 'right' | 'left' | 'bottom' | 'top';
-  /** Where the reticle must reach, as a normalized offset from the center. */
-  readonly offset: Point;
+/** Dots sit this far from each photo corner toward the photo's center. */
+export const DOT_INSET = 0.25;
+/** The center circle's radius, as a fraction of the frame's shorter side. */
+export const HIT_RADIUS = 0.07;
+
+const CORNER_NAMES = ['top-left', 'top-right', 'bottom-right', 'bottom-left'] as const;
+
+export function dotName(index: number): string {
+  return CORNER_NAMES[index] ?? `dot ${String(index + 1)}`;
 }
 
-export const TARGET_DISTANCE = 0.1;
-export const TARGET_TOLERANCE = 0.035;
-
-export const TARGETS: readonly Target[] = [
-  { name: 'right', offset: { x: TARGET_DISTANCE, y: 0 } },
-  { name: 'left', offset: { x: -TARGET_DISTANCE, y: 0 } },
-  { name: 'bottom', offset: { x: 0, y: TARGET_DISTANCE } },
-  { name: 'top', offset: { x: 0, y: -TARGET_DISTANCE } },
-];
-
-/** Target for the next frame, or undefined for frame 1 (straight on) and when done. */
-export function targetFor(framesCaptured: number): Target | undefined {
-  if (framesCaptured <= 0 || framesCaptured >= TOTAL_FRAMES) return undefined;
-  return TARGETS[framesCaptured - 1];
+/** Dot positions for a detected photo outline (or the whole frame if none). */
+export function dotsForQuad(quad: Quad | undefined): Quad {
+  const q: Quad = quad ?? [
+    { x: 0.15, y: 0.15 },
+    { x: 0.85, y: 0.15 },
+    { x: 0.85, y: 0.85 },
+    { x: 0.15, y: 0.85 },
+  ];
+  const cx = (q[0].x + q[1].x + q[2].x + q[3].x) / 4;
+  const cy = (q[0].y + q[1].y + q[2].y + q[3].y) / 4;
+  const inset = (p: Point): Point => ({ x: p.x + DOT_INSET * (cx - p.x), y: p.y + DOT_INSET * (cy - p.y) });
+  return [inset(q[0]), inset(q[1]), inset(q[2]), inset(q[3])];
 }
 
-/** Reticle offset: the print's displacement from frame 1, mirrored. */
-export function reticleOffset(referenceCenter: Point, currentCenter: Point): Point {
-  return { x: referenceCenter.x - currentCenter.x, y: referenceCenter.y - currentCenter.y };
+/** Where the reference-frame points are in the current frame. */
+export function projectQuad(h: Homography, q: Quad): Quad {
+  return [applyHomography(h, q[0]), applyHomography(h, q[1]), applyHomography(h, q[2]), applyHomography(h, q[3])];
 }
 
-export function isOnTarget(reticle: Point, target: Target, tolerance = TARGET_TOLERANCE): boolean {
-  return Math.hypot(reticle.x - target.offset.x, reticle.y - target.offset.y) <= tolerance;
+/** Distance from the screen center, in units of the shorter side. `aspect` = width / height. */
+export function distanceFromCenter(p: Point, aspect: number): number {
+  const sx = aspect >= 1 ? aspect : 1;
+  const sy = aspect >= 1 ? 1 : 1 / aspect;
+  return Math.hypot((p.x - 0.5) * sx, (p.y - 0.5) * sy);
+}
+
+/** The uncaptured dot closest to the center, if any. */
+export function nearestDot(
+  dots: Quad,
+  captured: readonly boolean[],
+  aspect: number,
+): { index: number; distance: number } | undefined {
+  let best: { index: number; distance: number } | undefined;
+  dots.forEach((p, index) => {
+    if (captured[index]) return;
+    const distance = distanceFromCenter(p, aspect);
+    if (!best || distance < best.distance) best = { index, distance };
+  });
+  return best;
+}
+
+export function isOnDot(distance: number): boolean {
+  return distance <= HIT_RADIUS;
 }
 
 export function canFinish(framesCaptured: number): boolean {
@@ -52,38 +80,52 @@ export function isComplete(framesCaptured: number): boolean {
   return framesCaptured >= TOTAL_FRAMES;
 }
 
+export function dotsLeft(framesCaptured: number): number {
+  return Math.max(0, Math.min(DOT_COUNT, TOTAL_FRAMES - framesCaptured));
+}
+
 export interface AutoCaptureInput {
   readonly enabled: boolean;
   readonly framesCaptured: number;
-  readonly hasQuad: boolean;
-  readonly stable: boolean;
-  /** Reticle offset; required after frame 1. */
-  readonly reticle: Point | undefined;
   readonly busy: boolean;
   readonly now: number;
   readonly lastCaptureAt: number;
+  /** The tracked view has held still. */
+  readonly stable: boolean;
+  /** Later frames: the photo is being tracked. */
+  readonly tracking: boolean;
+  /** Later frames: the center circle covers an uncaptured dot. */
+  readonly onDot: boolean;
   /** Minimum time between captures, so one hold can't capture twice. */
   readonly cooldownMs?: number;
 }
 
+/** Dot frames only: frame 1 always comes from the capture button. */
 export function shouldAutoCapture(input: AutoCaptureInput): boolean {
-  if (!input.enabled || input.busy || !input.hasQuad || !input.stable) return false;
-  if (isComplete(input.framesCaptured)) return false;
+  if (input.framesCaptured === 0) return false;
+  if (!input.enabled || input.busy || !input.stable || isComplete(input.framesCaptured)) return false;
   if (input.now - input.lastCaptureAt < (input.cooldownMs ?? 1200)) return false;
-  const target = targetFor(input.framesCaptured);
-  if (!target) return true; // frame 1: any stable, detected print
-  return input.reticle !== undefined && isOnTarget(input.reticle, target);
+  return input.tracking && input.onDot;
 }
 
-export type GuidanceInput = Pick<AutoCaptureInput, 'framesCaptured' | 'hasQuad' | 'stable' | 'reticle'>;
+export interface GuidanceInput {
+  readonly framesCaptured: number;
+  readonly hasQuad: boolean;
+  readonly stable: boolean;
+  readonly tracking: boolean;
+  readonly onDot: boolean;
+}
 
-/** The on-screen and announced instruction for the current state. */
-export function instruction({ framesCaptured, hasQuad, stable, reticle }: GuidanceInput): string {
+/** The on-screen instruction for the current state. */
+export function instruction({ framesCaptured, hasQuad, tracking, onDot }: GuidanceInput): string {
   if (isComplete(framesCaptured)) return 'All frames captured.';
-  const target = targetFor(framesCaptured);
-  if (!hasQuad) return 'Point the camera at the photo so all four corners are visible.';
-  if (!target) return stable ? 'Hold still…' : 'Hold the phone straight above the photo.';
-  const step = `Move to target ${String(framesCaptured)} of 4`;
-  if (reticle && isOnTarget(reticle, target)) return `${step}: on target, hold still…`;
-  return `${step}: tilt toward the ${target.name} marker.`;
+  if (framesCaptured === 0) {
+    return hasQuad
+      ? 'Photo found. Hold the phone straight above it and press the capture button.'
+      : 'Fit the whole photo in view, straight on, then press the capture button.';
+  }
+  if (!tracking) return 'Point the camera back at the photo.';
+  if (onDot) return 'Hold still…';
+  const left = dotsLeft(framesCaptured);
+  return `Move the phone until the circle covers a dot. ${String(left)} ${left === 1 ? 'dot' : 'dots'} left.`;
 }

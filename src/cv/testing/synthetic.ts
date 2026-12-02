@@ -81,13 +81,16 @@ export interface SceneOptions {
   readonly corners: Quad;
   /** Background gray level. */
   readonly background?: number;
+  /** Background color (overrides `background`). */
+  readonly backgroundColor?: readonly [number, number, number];
 }
 
 /** Renders the photo onto a plain background at `corners`; tracked by `s`. */
 export function renderScene(cv: OpenCV, photo: Mat, options: SceneOptions, s: Scope): Mat {
   return withScope((t) => {
     const bg = options.background ?? 55;
-    const out = s.track(new cv.Mat(options.height, options.width, cv.CV_8UC4, new cv.Scalar(bg, bg + 3, bg + 8, 255)));
+    const [r, g, b] = options.backgroundColor ?? [bg, bg + 3, bg + 8];
+    const out = s.track(new cv.Mat(options.height, options.width, cv.CV_8UC4, new cv.Scalar(r, g, b, 255)));
     const src = t.track(
       cv.matFromArray(4, 1, cv.CV_32FC2, [0, 0, photo.cols, 0, photo.cols, photo.rows, 0, photo.rows]),
     );
@@ -202,16 +205,51 @@ export interface FixtureOptions {
   readonly height?: number;
   readonly frames?: number;
   readonly seed?: number;
+  /**
+   * Non-planarity: frames after the first get a smooth displacement of up to
+   * this many pixels, different per frame, that no homography can explain
+   * (like a slightly curled print seen from different angles).
+   */
+  readonly curl?: number;
+}
+
+/**
+ * Displaces an RGBA Mat in place by a smooth bump field: zero at the frame
+ * edges, `amplitude` px at the center, in direction `angle`.
+ */
+export function applyCurl(cv: OpenCV, rgba: Mat, amplitude: number, angle: number, s: Scope): Mat {
+  const { cols: w, rows: h } = rgba;
+  const map = s.track(new cv.Mat(h, w, cv.CV_32FC2));
+  const m = map.data32F;
+  const ax = Math.cos(angle) * amplitude;
+  const ay = Math.sin(angle) * amplitude;
+  for (let y = 0; y < h; y++) {
+    const by = Math.sin((Math.PI * y) / (h - 1));
+    for (let x = 0; x < w; x++) {
+      const bump = Math.sin((Math.PI * x) / (w - 1)) * by;
+      const o = (y * w + x) * 2;
+      m[o] = x + ax * bump;
+      m[o + 1] = y + ay * bump * Math.cos((Math.PI * x) / (w - 1));
+    }
+  }
+  const out = s.track(new cv.Mat());
+  const none = s.track(new cv.Mat());
+  cv.remap(rgba, out, map, none, cv.INTER_LINEAR, cv.BORDER_REPLICATE);
+  s.free(map);
+  s.free(none);
+  s.free(rgba);
+  return out;
 }
 
 /**
  * Builds a 5-frame (by default) capture. Frame 1 is roughly straight on;
- * frames 2-5 tilt toward four targets around the photo.
+ * frames 2-5 view it from slightly different positions.
  */
 export function makeCapture(cv: OpenCV, options: FixtureOptions = {}): CaptureFixture {
   const width = options.width ?? 1200;
   const height = options.height ?? 900;
   const frames = options.frames ?? 5;
+  const curl = options.curl ?? 0;
   const k = width / 1200;
   const photoW = Math.round(760 * k);
   const photoH = Math.round(560 * k);
@@ -260,7 +298,9 @@ export function makeCapture(cv: OpenCV, options: FixtureOptions = {}): CaptureFi
     frame(cvx, i, s, clean = false) {
       const h = truth[i]!;
       const frameCorners = corners.map((p) => applyHomography(h, p)) as unknown as Quad;
-      const out = renderScene(cvx, photo, { width, height, corners: frameCorners }, s);
+      let out = renderScene(cvx, photo, { width, height, corners: frameCorners }, s);
+      // Curl applies to clean frames too: it's geometry, not glare or exposure.
+      if (curl > 0 && i > 0) out = applyCurl(cvx, out, curl, 1.3 * i, s);
       if (!clean) {
         applyGain(out, gains[i]!);
         addGlare(out, glare[i]!);

@@ -1,7 +1,12 @@
 /**
- * Drives the Capture view: camera lifecycle, the live detection loop
- * (at most one preview frame in flight; frames are dropped while the worker
- * is busy), auto and manual capture, undo, and processing.
+ * Drives the Capture view: camera lifecycle, the live loop (at most one
+ * preview frame in flight; frames are dropped while the worker is busy),
+ * auto and manual capture, undo, and processing.
+ *
+ * Before frame 1 the loop detects the photo's outline. After frame 1 it
+ * tracks the photo by feature matching against the frame-1 preview, keeps
+ * the four dots on the photo, and captures when the center circle covers
+ * one (PhotoScan-style).
  *
  * Kept free of Preact so the view only renders `state`.
  */
@@ -15,22 +20,34 @@ import {
 } from '../camera/camera.ts';
 import { pickDefaultCamera, rearCameras, type CameraInfo } from '../camera/devices.ts';
 import { FrameGrabber, PreviewGrabber } from '../camera/grab.ts';
-import type { Point, Quad } from '../cv/geometry.ts';
-import { DEFAULT_WORKING_MAX_EDGE, MAX_WORKING_MAX_EDGE, type PipelineStage, type StageMessage } from '../cv/protocol.ts';
+import type { Homography, Quad } from '../cv/geometry.ts';
+import {
+  DEFAULT_WORKING_MAX_EDGE,
+  MAX_WORKING_MAX_EDGE,
+  MIN_RELATIVE_SHARPNESS,
+  type NormalizedRect,
+  type PipelineStage,
+  type StageMessage,
+} from '../cv/protocol.ts';
+import { regionForQuad } from '../cv/roi.ts';
 import { CvError, getCvClient } from '../lib/cv-client.ts';
 import { adoptProcessed } from '../state/session.ts';
 import { announce, announceThrottled, cancelThrottled } from '../ui/announcer.ts';
 import {
   canFinish,
+  DOT_COUNT,
+  dotName,
+  dotsForQuad,
+  dotsLeft,
   instruction,
   isComplete,
-  isOnTarget,
-  reticleOffset,
+  isOnDot,
+  nearestDot,
+  projectQuad,
   shouldAutoCapture,
-  targetFor,
   TOTAL_FRAMES,
 } from './guidance.ts';
-import { QuadSmoother, quadCenter, StabilityTracker } from './smoothing.ts';
+import { QuadSmoother, StabilityTracker } from './smoothing.ts';
 
 export type CameraStatus = 'idle' | 'starting' | 'live' | 'error' | 'unsupported';
 
@@ -45,12 +62,18 @@ export interface CaptureState {
   readonly error: string | undefined;
   readonly cameras: readonly CameraInfo[];
   readonly deviceId: string | undefined;
-  /** Smoothed detection, normalized to the video frame. */
+  /** Frame 1: smoothed outline detection. Later: the tracked outline. Normalized to the video frame. */
   readonly quad: Quad | undefined;
   readonly stable: boolean;
   readonly framesCaptured: number;
-  readonly reticle: Point | undefined;
-  readonly onTarget: boolean;
+  /** Dot positions in the current view (normalized), once frame 1 is captured. */
+  readonly dots: Quad | undefined;
+  /** Which dots have been captured, by dot index. */
+  readonly capturedDots: readonly boolean[];
+  /** The photo is being tracked (after frame 1). */
+  readonly tracking: boolean;
+  /** Index of the dot the center circle covers, if any. */
+  readonly onDot: number | undefined;
   readonly autoCapture: boolean;
   /** Longest edge of the working resolution used for processing. */
   readonly workingEdge: number;
@@ -95,6 +118,7 @@ function storageSet(key: string, value: string): void {
 const STAGE_LABELS: Record<PipelineStage, (frame: number, frames: number) => string> = {
   reference: () => 'Preparing frame 1',
   align: (f, n) => `Aligning frame ${String(f + 1)} of ${String(n)}`,
+  refine: (f, n) => `Refining alignment of frame ${String(f + 1)} of ${String(n)}`,
   normalize: (f, n) => `Matching exposure of frame ${String(f + 1)} of ${String(n)}`,
   blend: (f, n) => `Removing glare with frame ${String(f + 1)} of ${String(n)}`,
   finish: () => 'Finishing',
@@ -105,7 +129,7 @@ function stageFraction(m: StageMessage): number {
   if (m.stage === 'reference') return 0.02;
   if (m.stage === 'finish') return 0.97;
   const perFrame = 0.92 / Math.max(1, m.frames - 1);
-  const within = { align: 0, normalize: 0.6, blend: 0.8 }[m.stage];
+  const within = { align: 0, refine: 0.45, normalize: 0.7, blend: 0.85 }[m.stage];
   return 0.05 + perFrame * (m.frame - 1 + within);
 }
 
@@ -122,11 +146,23 @@ export class CaptureController {
   private detecting = false;
   private detectTimer: ReturnType<typeof setTimeout> | undefined;
   private disposed = false;
-  private referenceCenter: Point | undefined;
   private lastCaptureAt = 0;
   private detectTimes: number[] = [];
   private lastQuadPresent = false;
-  private lastTargetKey = '';
+  /** Dots and outline in frame-1 preview coordinates. */
+  private dotRefs: Quad | undefined;
+  private outlineRef: Quad | undefined;
+  /** Dot indices in capture order, for undo. */
+  private captureOrder: number[] = [];
+  private dotSmoother = new QuadSmoother({ alpha: 0.6, resetDistance: 0.25, maxMisses: 6 });
+  // Stricter than the outline check: dot frames are hand-held and can blur.
+  private dotStability = new StabilityTracker({ durationMs: 500, tolerance: 0.008 });
+  /** Frame 1's sharpness, to reject blurred dot frames. */
+  private referenceSharpness = 0;
+  /** The print's region in frame 1 (normalized), when its outline was found. */
+  private region: NormalizedRect | undefined;
+  private lastOnDot: number | undefined;
+  private lastTracking = false;
 
   state: CaptureState = {
     camera: 'idle',
@@ -136,8 +172,10 @@ export class CaptureController {
     quad: undefined,
     stable: false,
     framesCaptured: 0,
-    reticle: undefined,
-    onTarget: false,
+    dots: undefined,
+    capturedDots: [false, false, false, false],
+    tracking: false,
+    onDot: undefined,
     autoCapture: storageGet(AUTO_KEY) !== 'off',
     workingEdge: storedWorkingEdge(),
     capturing: false,
@@ -254,6 +292,10 @@ export class CaptureController {
     return this.detecting && !this.disposed;
   }
 
+  private inDotPhase(): boolean {
+    return this.dotRefs !== undefined;
+  }
+
   private startDetection(): void {
     if (this.detecting) return;
     this.detecting = true;
@@ -266,7 +308,7 @@ export class CaptureController {
     this.detectTimer = undefined;
   }
 
-  /** One detection at a time; the next starts only after the previous answer. */
+  /** One detection or tracking request at a time; the next starts only after the previous answer. */
   private async detectLoop(): Promise<void> {
     while (this.isDetecting()) {
       const started = performance.now();
@@ -274,8 +316,14 @@ export class CaptureController {
         try {
           const bitmap = await this.preview.grab(this.video);
           if (bitmap && this.isDetecting()) {
-            const result = await getCvClient().detect(bitmap);
-            if (this.isDetecting()) this.onDetection(result?.corners);
+            // The phase can change while awaiting (a capture or undo), so re-check it after.
+            if (this.inDotPhase()) {
+              const h = await getCvClient().track(bitmap);
+              if (this.isDetecting() && this.inDotPhase()) this.onTracked(h ?? undefined);
+            } else {
+              const result = await getCvClient().detect(bitmap);
+              if (this.isDetecting() && !this.inDotPhase()) this.onDetection(result?.corners);
+            }
           } else bitmap?.close();
         } catch {
           // The worker may still be loading; keep trying.
@@ -288,49 +336,75 @@ export class CaptureController {
     }
   }
 
-  private onDetection(corners: Quad | undefined): void {
-    const now = performance.now();
+  private countRate(now: number): void {
     this.detectTimes.push(now);
     while ((this.detectTimes[0] ?? Infinity) < now - 1000) this.detectTimes.shift();
+  }
 
-    const quad = this.smoother.update(corners);
-    const stable = this.stability.update(quad, now);
-    const reticle = quad && this.referenceCenter ? reticleOffset(this.referenceCenter, quadCenter(quad)) : undefined;
-    const target = targetFor(this.state.framesCaptured);
-    const onTarget = Boolean(target && reticle && isOnTarget(reticle, target));
-
-    if (Boolean(quad) !== this.lastQuadPresent) {
-      this.lastQuadPresent = Boolean(quad);
-      if (quad) announce('Photo detected');
-    }
-    if (onTarget && this.lastTargetKey !== `on:${String(this.state.framesCaptured)}`) {
-      this.lastTargetKey = `on:${String(this.state.framesCaptured)}`;
-      announce(`On target ${String(this.state.framesCaptured)} of 4`);
-    }
-
-    this.set({
-      quad,
-      stable,
-      reticle,
-      onTarget,
-      debug: { ...this.state.debug, detectFps: this.detectTimes.length },
-    });
-    this.updateInstruction();
-
+  private autoCaptureCheck(now: number, onDot: boolean): void {
     if (
       shouldAutoCapture({
         enabled: this.state.autoCapture,
         framesCaptured: this.state.framesCaptured,
-        hasQuad: Boolean(quad),
-        stable,
-        reticle,
         busy: this.state.capturing || this.state.processing !== undefined,
         now,
         lastCaptureAt: this.lastCaptureAt,
+        stable: this.state.stable,
+        tracking: this.state.tracking,
+        onDot,
       })
     ) {
-      void this.capture();
+      void this.capture(this.state.onDot);
     }
+  }
+
+  /** Frame 1: outline detection. */
+  private onDetection(corners: Quad | undefined): void {
+    const now = performance.now();
+    this.countRate(now);
+    const quad = this.smoother.update(corners);
+    const stable = this.stability.update(quad, now);
+    if (Boolean(quad) !== this.lastQuadPresent) {
+      this.lastQuadPresent = Boolean(quad);
+      if (quad) announce('Photo detected');
+    }
+    this.set({ quad, stable, debug: { ...this.state.debug, detectFps: this.detectTimes.length } });
+    this.updateInstruction();
+    this.autoCaptureCheck(now, false);
+  }
+
+  /** Frames 2-5: the photo's position from tracking (undefined when it wasn't found). */
+  private onTracked(h: Homography | undefined): void {
+    const now = performance.now();
+    this.countRate(now);
+    const refs = this.dotRefs;
+    if (!refs) return;
+    const dots = this.dotSmoother.update(h ? projectQuad(h, refs) : undefined);
+    const quad = h && this.outlineRef ? projectQuad(h, this.outlineRef) : undefined;
+    const tracking = dots !== undefined;
+    const stable = this.dotStability.update(dots, now);
+    const aspect = this.aspect();
+    const nearest = dots ? nearestDot(dots, this.state.capturedDots, aspect) : undefined;
+    const onDot = nearest && isOnDot(nearest.distance) ? nearest.index : undefined;
+
+    if (tracking !== this.lastTracking) {
+      this.lastTracking = tracking;
+      if (!tracking) announce('Photo lost. Point the camera back at the photo.');
+    }
+    if (onDot !== this.lastOnDot) {
+      this.lastOnDot = onDot;
+      if (onDot !== undefined) announce(`Over the ${dotName(onDot)} dot. Hold still.`);
+    }
+
+    this.set({ quad, dots, tracking, stable, onDot, debug: { ...this.state.debug, detectFps: this.detectTimes.length } });
+    this.updateInstruction();
+    this.autoCaptureCheck(now, onDot !== undefined);
+  }
+
+  /** Width / height of the camera picture. */
+  private aspect(): number {
+    const v = this.video;
+    return v?.videoWidth && v.videoHeight ? v.videoWidth / v.videoHeight : 4 / 3;
   }
 
   private updateInstruction(): void {
@@ -340,7 +414,8 @@ export class CaptureController {
             framesCaptured: this.state.framesCaptured,
             hasQuad: Boolean(this.state.quad),
             stable: this.state.stable,
-            reticle: this.state.reticle,
+            tracking: this.state.tracking,
+            onDot: this.state.onDot !== undefined,
           })
         : this.state.instruction;
     if (text !== this.state.instruction) this.set({ instruction: text });
@@ -348,20 +423,59 @@ export class CaptureController {
 
   // ---- Capture ----
 
-  /** Captures one frame (auto or from the capture button). */
-  async capture(): Promise<void> {
+  /**
+   * Captures one frame (auto or from the capture button). After frame 1,
+   * `dot` is the dot it counts for; the capture button picks the dot under
+   * the circle, else the nearest one left, so it always works.
+   */
+  async capture(dot?: number): Promise<void> {
     const video = this.video;
     if (!video || this.state.capturing || this.state.processing || this.state.camera !== 'live') return;
     if (isComplete(this.state.framesCaptured)) return;
     this.set({ capturing: true });
     try {
+      const first = this.state.framesCaptured === 0;
+      // Frame 1's preview becomes the tracking reference: grab it with the photo.
+      const preview = first ? await this.preview.grab(video) : undefined;
       const frame = await this.grabber.grab(video, this.stream?.getVideoTracks()[0]);
-      const count = await getCvClient().addFrame(frame.bitmap);
-      if (count === 1) this.referenceCenter = this.state.quad ? quadCenter(this.state.quad) : { x: 0.5, y: 0.5 };
+      const { count, sharpness } = await getCvClient().addFrame(frame.bitmap);
+      if (!first && sharpness < MIN_RELATIVE_SHARPNESS * this.referenceSharpness) {
+        // Motion blur would soften the whole result: drop the frame and retry.
+        await getCvClient().undoFrame();
+        this.lastCaptureAt = performance.now();
+        this.dotStability.reset();
+        this.set({ capturing: false, stable: false });
+        announce('That frame was blurry. Hold still over the dot.');
+        return;
+      }
+      const captured = [...this.state.capturedDots];
+      if (first) {
+        this.referenceSharpness = sharpness;
+        this.region = this.regionFor(this.state.quad, frame.width, frame.height);
+        this.outlineRef = this.state.quad;
+        this.dotRefs = dotsForQuad(this.state.quad);
+        this.captureOrder = [];
+        this.dotSmoother.reset();
+        this.dotStability.reset();
+        this.lastOnDot = undefined;
+        this.lastTracking = true;
+        const features = preview ? await getCvClient().trackStart(preview) : 0;
+        if (features < 40) announce('This photo has little detail to follow. Use the capture button for each dot.');
+      } else {
+        const index = dot ?? this.state.onDot ?? this.fallbackDot(captured);
+        if (index !== undefined) {
+          captured[index] = true;
+          this.captureOrder.push(index);
+        }
+      }
       this.lastCaptureAt = performance.now();
       this.stability.reset();
+      this.dotStability.reset();
       this.set({
         framesCaptured: count,
+        capturedDots: captured,
+        tracking: first ? true : this.state.tracking,
+        onDot: undefined,
         capturing: false,
         stable: false,
         debug: { ...this.state.debug, lastCapture: `${String(frame.width)}×${String(frame.height)} via ${frame.method}` },
@@ -371,11 +485,12 @@ export class CaptureController {
         await this.finish(`Frame ${String(count)} captured. `);
         return;
       }
-      announce(`Frame ${String(count)} captured`);
-      const next = targetFor(count);
-      if (next) setTimeout(() => {
-        if (this.state.framesCaptured === count) announce(`Move to target ${String(count)} of 4`);
-      }, 900);
+      const left = dotsLeft(count);
+      announce(
+        first
+          ? 'Frame 1 captured. Move the phone until the circle covers one of the 4 dots.'
+          : `Frame ${String(count)} captured. ${String(left)} ${left === 1 ? 'dot' : 'dots'} left.`,
+      );
       this.updateInstruction();
     } catch (error) {
       this.set({ capturing: false });
@@ -383,19 +498,63 @@ export class CaptureController {
     }
   }
 
+  /**
+   * The print's region in frame 1 for processing (crop before shrinking), or
+   * undefined to process the whole frame: when no outline was found, or when
+   * the captured photo's shape differs from the video preview's (Android's
+   * takePhoto can use a different crop, so preview coordinates wouldn't map).
+   */
+  private regionFor(quad: Quad | undefined, width: number, height: number): NormalizedRect | undefined {
+    const v = this.video;
+    if (!quad || !v?.videoWidth || !v.videoHeight) return undefined;
+    const previewAspect = v.videoWidth / v.videoHeight;
+    if (Math.abs(width / height / previewAspect - 1) > 0.02) return undefined;
+    return regionForQuad(quad);
+  }
+
+  /** The dot a manual capture counts for when the circle isn't on one. */
+  private fallbackDot(captured: readonly boolean[]): number | undefined {
+    const dots = this.state.dots;
+    if (dots) return nearestDot(dots, captured, this.aspect())?.index;
+    const free = Array.from({ length: DOT_COUNT }, (_, i) => i).find((i) => !captured[i]);
+    return free;
+  }
+
   async undo(): Promise<void> {
     if (this.state.framesCaptured === 0 || this.state.capturing || this.state.processing) return;
     const count = await getCvClient().undoFrame();
+    const captured = [...this.state.capturedDots];
     if (count === 0) {
-      this.referenceCenter = undefined;
+      await getCvClient().trackStop();
+      this.clearDots();
+      this.region = undefined;
       this.grabber.reset();
+      captured.fill(false);
+    } else {
+      const last = this.captureOrder.pop();
+      if (last !== undefined) captured[last] = false;
     }
-    this.lastTargetKey = '';
     this.stability.reset();
+    this.dotStability.reset();
+    this.lastOnDot = undefined;
     this.lastCaptureAt = performance.now(); // don't immediately auto-recapture
-    this.set({ framesCaptured: count, reticle: count === 0 ? undefined : this.state.reticle });
+    this.set({
+      framesCaptured: count,
+      capturedDots: captured,
+      ...(count === 0 ? { dots: undefined, tracking: false, onDot: undefined, quad: undefined } : {}),
+    });
     announce(`Frame ${String(count + 1)} removed. ${String(count)} of ${String(TOTAL_FRAMES)} frames captured.`);
     this.updateInstruction();
+  }
+
+  private clearDots(): void {
+    this.dotRefs = undefined;
+    this.outlineRef = undefined;
+    this.captureOrder = [];
+    this.dotSmoother.reset();
+    this.dotStability.reset();
+    this.smoother.reset();
+    this.lastQuadPresent = false;
   }
 
   /** Processes the captured frames and opens Review. */
@@ -408,6 +567,7 @@ export class CaptureController {
     try {
       const processed = await getCvClient().process({
         workingMaxEdge: this.state.workingEdge,
+        ...(this.region ? { region: this.region } : {}),
         onStage: (m) => {
           const label = STAGE_LABELS[m.stage](m.frame, m.frames);
           this.set({ processing: { label, fraction: stageFraction(m) } });
@@ -424,7 +584,7 @@ export class CaptureController {
       cancelThrottled();
       const message =
         error instanceof CvError && error.code === 'not-enough-frames'
-          ? `${error.message} Retake the photo, tilting less between frames.`
+          ? `${error.message} Retake the photo, holding the phone steady at each dot.`
           : `Processing failed: ${error instanceof Error ? error.message : String(error)}`;
       await this.resetFrames();
       this.set({ processing: undefined, error: message });
@@ -436,10 +596,17 @@ export class CaptureController {
   /** Clears captured frames to start the scan over. */
   async resetFrames(): Promise<void> {
     await getCvClient().reset();
-    this.referenceCenter = undefined;
+    this.clearDots();
+    this.region = undefined;
     this.grabber.reset();
-    this.lastTargetKey = '';
-    this.set({ framesCaptured: 0, reticle: undefined, onTarget: false });
+    this.set({
+      framesCaptured: 0,
+      dots: undefined,
+      capturedDots: [false, false, false, false],
+      tracking: false,
+      onDot: undefined,
+      quad: undefined,
+    });
     this.updateInstruction();
   }
 

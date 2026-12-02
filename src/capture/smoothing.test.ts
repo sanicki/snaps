@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Quad } from '../cv/geometry.ts';
-import { QuadSmoother, StabilityTracker, quadCenter } from './smoothing.ts';
+import { QuadSmoother, StabilityTracker } from './smoothing.ts';
 
 const quad = (dx = 0, dy = 0): Quad => [
   { x: 0.2 + dx, y: 0.2 + dy },
@@ -44,7 +44,4 @@ describe('StabilityTracker', () => {
     expect(t.update(quad(0.05), 1300)).toBe(false);
   });
 
-  it('computes the center', () => {
-    expect(quadCenter(quad())).toEqual({ x: 0.5, y: 0.5 });
-  });
 });

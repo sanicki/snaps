@@ -33,6 +33,11 @@ export default tseslint.config(
     // returns as `any`; the code that calls OpenCV can't avoid touching them.
     files: ['src/cv/**/*.ts', 'src/workers/**/*.ts'],
     rules: {
+      // OpenCV.js's Mat.clone() is Emscripten's handle clone (shared pixels); use copyMat().
+      'no-restricted-syntax': [
+        'error',
+        { selector: "CallExpression[callee.property.name='clone'][arguments.length=0]", message: 'Use copyMat() from src/cv/image.ts: Mat.clone() shares pixels in OpenCV.js.' },
+      ],
       '@typescript-eslint/no-unsafe-argument': 'off',
       '@typescript-eslint/no-unsafe-assignment': 'off',
       '@typescript-eslint/no-unsafe-member-access': 'off',

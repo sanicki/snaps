@@ -6,6 +6,7 @@
  */
 import type { FrameInput, RawImage } from '../cv/protocol.ts';
 import { fitScale } from '../cv/image.ts';
+import { loadScale, regionInPixels, type Rect } from '../cv/roi.ts';
 import type { FrameSource } from '../cv/pipeline.ts';
 import type { Scope } from '../cv/scope.ts';
 import type { Mat, OpenCV } from '../cv/types.ts';
@@ -67,29 +68,37 @@ export class FrameStore {
     while (this.frames.length > 0) this.undo();
   }
 
-  /** A pipeline FrameSource that renders every frame at one working size. */
-  source(cv: OpenCV, maxEdge: number): FrameSource {
+  /**
+   * A pipeline FrameSource that renders every frame at one size, chosen so
+   * the region of frame 1 (normalized; default the whole frame) gets
+   * `maxEdge` pixels on its long edge. Also returns the region in pixels of
+   * the loaded frames.
+   */
+  source(cv: OpenCV, maxEdge: number, region?: Rect): { source: FrameSource; region: Rect | undefined } {
     const first = this.frames[0];
-    if (!first) return { count: 0, load: () => { throw new Error('No frames'); } };
+    if (!first) return { source: { count: 0, load: () => { throw new Error('No frames'); } }, region: undefined };
     const { width, height } = frameSize(first);
-    const scale = fitScale(width, height, maxEdge);
-    // All frames are drawn to frame 1's working size, even if a later one
-    // came in at a different resolution.
-    const workingEdge = Math.round(Math.max(width, height) * scale);
+    const scale = loadScale(width, height, maxEdge, region);
+    const w = Math.round(width * scale);
+    const h = Math.round(height * scale);
+    // All frames are drawn to frame 1's size, even if a later one came in
+    // at a different resolution.
+    const loadEdge = Math.max(w, h);
     return {
-      count: this.frames.length,
-      load: (index, s) => {
-        const frame = this.frames[index];
-        if (!frame) throw new Error(`No frame ${String(index)}`);
-        const mat = frameToMat(cv, frame, workingEdge, s);
-        const w = Math.round(width * scale);
-        const h = Math.round(height * scale);
-        if (mat.cols === w && mat.rows === h) return mat;
-        const resized = s.track(new cv.Mat());
-        cv.resize(mat, resized, new cv.Size(w, h), 0, 0, cv.INTER_AREA);
-        s.free(mat);
-        return resized;
+      source: {
+        count: this.frames.length,
+        load: (index, s) => {
+          const frame = this.frames[index];
+          if (!frame) throw new Error(`No frame ${String(index)}`);
+          const mat = frameToMat(cv, frame, loadEdge, s);
+          if (mat.cols === w && mat.rows === h) return mat;
+          const resized = s.track(new cv.Mat());
+          cv.resize(mat, resized, new cv.Size(w, h), 0, 0, cv.INTER_AREA);
+          s.free(mat);
+          return resized;
+        },
       },
+      region: region ? regionInPixels(region, w, h) : undefined,
     };
   }
 }

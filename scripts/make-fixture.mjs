@@ -1,10 +1,12 @@
 // Generates the fake-camera video for the Playwright capture tests:
 // tests/fixtures/print.y4m (480x360, 10 fps, 10 s loop, ~26 MB, gitignored).
 //
-// A textured print on a table holds still straight-on, then holds at each of
-// the four guidance targets (the print slides opposite to the tilt), so
-// auto-capture can complete a whole scan. A light reflection stays fixed in
-// the frame, so the glare moves across the print between frames.
+// A textured print on a table holds still straight-on, then holds with each
+// of the four PhotoScan-style dots (a quarter of the way in from each print
+// corner) under the screen center, so auto-capture can complete a whole
+// scan. The print partly leaves the frame at those positions, as it does on
+// a phone. A light reflection stays fixed in the frame, so the glare moves
+// across the print between frames.
 //
 // Usage: node scripts/make-fixture.mjs [output path]
 import { mkdirSync, openSync, writeSync, closeSync, existsSync } from 'node:fs';
@@ -15,17 +17,23 @@ export const FIXTURE_PATH = join(dirname(fileURLToPath(import.meta.url)), '..', 
 
 const W = 480;
 const H = 360;
+
 const FPS = 10;
 const HOLD = 15; // frames held at each position (1.5 s)
 const MOVE = 5; // frames moving between positions (0.5 s)
-// Print offsets (normalized): straight on, then for targets right, left, bottom, top.
-// Tilting toward a target slides the print the opposite way.
+const PRINT_W = 300;
+const PRINT_H = 220;
+// Print-center offsets (normalized to the frame): straight on, then the
+// top-left, top-right, bottom-right and bottom-left dots at the center. A dot
+// sits at 0.75 × (corner − center) from the print center.
+const DOT_X = (0.75 * PRINT_W) / 2 / W;
+const DOT_Y = (0.75 * PRINT_H) / 2 / H;
 const POSITIONS = [
   [0, 0],
-  [-0.1, 0],
-  [0.1, 0],
-  [0, -0.1],
-  [0, 0.1],
+  [DOT_X, DOT_Y],
+  [-DOT_X, DOT_Y],
+  [-DOT_X, -DOT_Y],
+  [DOT_X, -DOT_Y],
 ];
 
 function rng(seed) {
@@ -178,8 +186,8 @@ function toI420(rgb, yuv) {
 
 export function makeFixture(path = FIXTURE_PATH) {
   mkdirSync(dirname(path), { recursive: true });
-  const pw = 300;
-  const ph = 220;
+  const pw = PRINT_W;
+  const ph = PRINT_H;
   const texture = printTexture(pw, ph);
   const rgb = new Float32Array(W * H * 3);
   const yuv = new Uint8Array((W * H * 3) / 2);

@@ -77,3 +77,26 @@ Performance targets (from the spec) can only be confirmed on a phone. Use a mid-
 - [ ] iPhone (iOS 17+): the same scan completes; note the time.
 - [ ] The deployed site loads under `https://<user>.github.io/<repo>/`, shows download progress for the image engine on first load (about 3.5 MiB), then works offline.
 - [ ] A full pass of the earlier milestones' screen-reader, switch-access and 200% zoom checks on the final build.
+
+## PhotoScan-style capture rework
+
+On an Android phone and an iPhone, with real glossy prints (one with a ceiling light reflection, one slightly curled, one in an album sleeve):
+
+- [ ] After frame 1, four dots appear on the photo near its corners and stay on it as the phone moves, including when part of the print goes off screen.
+- [ ] Moving the phone so the center circle covers a dot and holding still captures a frame within about half a second; the dot disappears. Order doesn't matter.
+- [ ] The glare visibly sits on a different part of the print in each dot frame.
+- [ ] The dots don't feel too laggy while moving (they settle when you stop). Note the tracking rate shown in Camera details (target ≥ 8 fps on a mid-range phone).
+- [ ] The result has no visible glare, no doubled edges ("ghosts") on faces or patterns, and no visible seams where glare was removed. Compare with the same print scanned in Google PhotoScan if available.
+- [ ] A slightly curled print comes out without ghosting; note how much curl it tolerates.
+- [ ] A nearly blank print (e.g. mostly sky) either tracks or shows the "little detail to follow" message, and the capture button still completes the scan.
+- [ ] Processing a 5-frame scan at Standard detail takes about 10 s or less (desktop reference: 3.7–4.0 s).
+- [ ] TalkBack / VoiceOver: "Frame 1 captured. Move the phone until the circle covers one of the 4 dots.", "Over the top-left dot. Hold still.", "Frame 3 captured. 2 dots left." and "Photo lost…" are spoken at the right moments.
+
+## Edge finding and image quality
+
+- [ ] Frame 1 is never taken automatically; the instruction says "Photo found…" when the outline is detected and the capture button takes it. With no outline found, the button still works.
+- [ ] Open Camera details after a capture and note "Stream" and "Last capture" (resolution and `takePhoto` / `video-frame`), plus the phone and browser. This shows how much of the quality gap comes from video frames.
+- [ ] After processing, Review's caption shows the blend size: it should be close to the print's size in the camera's native pixels (larger than before this change).
+- [ ] Review's initial corners sit on the print's edges in these cases: white print on a light table, print with glare across an edge, print with rounded corners, print on a cluttered table.
+- [ ] Move the phone quickly onto a dot: the app says "That frame was blurry…" and captures again once you hold still. Normal careful captures aren't rejected.
+- [ ] Compare the saved PNG with a camera-app photo of the same print at 100% zoom: sharpness, noise and banding in smooth areas (skies, skin).

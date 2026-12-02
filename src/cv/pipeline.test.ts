@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { applyHomography, distance, invertHomography, type Point } from './geometry.ts';
-import { heapBytes } from './image.ts';
+import { copyMat, heapBytes } from './image.ts';
 import { NotEnoughFramesError, processCapture, type FrameSource, type PipelineResult } from './pipeline.ts';
 import { liveObjectCount, release, withScope } from './scope.ts';
 import { loadCv } from './testing/load-cv.ts';
@@ -141,13 +141,86 @@ describe('pipeline (stages 2-4)', () => {
     expect(stages).toEqual([
       'reference:0',
       'align:1',
+      'refine:1',
       'normalize:1',
       'blend:1',
       'align:2',
+      'refine:2',
       'normalize:2',
       'blend:2',
       'finish:2',
     ]);
+  });
+});
+
+describe('processing only the print region', () => {
+  it('crops to the region, removes glare there and finds corners on the blend', () => {
+    // The print's bounding box plus a 12% margin, in frame-1 pixels.
+    const xs = fixture.corners.map((p) => p.x);
+    const ys = fixture.corners.map((p) => p.y);
+    const w = Math.max(...xs) - Math.min(...xs);
+    const h = Math.max(...ys) - Math.min(...ys);
+    const region = {
+      x: Math.round(Math.min(...xs) - 0.12 * w),
+      y: Math.round(Math.min(...ys) - 0.12 * h),
+      width: Math.round(w * 1.24),
+      height: Math.round(h * 1.24),
+    };
+    const r = processCapture(cv, sourceOf(fixture), { region });
+    try {
+      expect([r.width, r.height]).toEqual([region.width, region.height]);
+      expect(r.region).toEqual(region);
+      expect(r.cornersDetected).toBe(true);
+      r.corners.forEach((p, i) => {
+        const truth = fixture.corners[i]!;
+        expect(distance(p, { x: truth.x - region.x, y: truth.y - region.y }), `corner ${String(i)}`).toBeLessThan(5);
+      });
+      withScope((s) => {
+        const clean = fixture.frame(cv, 0, s, true);
+        const crop = s.track(clean.roi(new cv.Rect(region.x, region.y, region.width, region.height)));
+        const cleanRegion = copyMat(cv, crop, s);
+        const inside = (p: Point): boolean => insidePrint({ x: p.x + region.x, y: p.y + region.y });
+        expect(meanAbsDiff(r.blended, cleanRegion, inside)).toBeLessThan(8);
+      });
+    } finally {
+      freeResult(r);
+    }
+  });
+});
+
+describe('optical-flow refinement in the pipeline', () => {
+  /** Mean abs RGB difference to the clean frame over the print interior. */
+  function resultError(f: CaptureFixture, r: PipelineResult): number {
+    return withScope((s) => {
+      const clean = f.frame(cv, 0, s, true);
+      const [tl, tr, br, bl] = f.corners;
+      const edges: [Point, Point][] = [[tl, tr], [tr, br], [br, bl], [bl, tl]];
+      const inside = (p: Point): boolean =>
+        edges.every(([a, b]) => ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)) / distance(a, b) > 15);
+      return meanAbsDiff(r.blended, clean, inside);
+    });
+  }
+
+  it('reduces ghosting on a curled print and changes nothing on a flat one', () => {
+    for (const curl of [6, 0]) {
+      const f = makeCapture(cv, { curl });
+      try {
+        const off = processCapture(cv, sourceOf(f), { flow: false });
+        const on = processCapture(cv, sourceOf(f));
+        const [eOff, eOn] = [resultError(f, off), resultError(f, on)];
+        freeResult(off);
+        freeResult(on);
+        if (curl > 0) {
+          expect(eOn, `curl ${String(curl)}: ${eOff.toFixed(2)} → ${eOn.toFixed(2)}`).toBeLessThan(eOff * 0.9);
+          expect([...on.flowPoints.values()].every((n) => n > 50)).toBe(true);
+        } else {
+          // Flat: the homography is already right, so flow must not make it worse.
+          expect(eOn, `flat: ${eOff.toFixed(2)} → ${eOn.toFixed(2)}`).toBeLessThanOrEqual(eOff + 0.05);
+        }
+      } finally {
+        f.dispose();
+      }
+    }
   });
 });
 

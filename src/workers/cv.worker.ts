@@ -17,7 +17,9 @@ import {
   type WorkerRequest,
   type WorkerResponse,
 } from '../cv/protocol.ts';
-import { liveObjectCount, release, withScope } from '../cv/scope.ts';
+import { liveObjectCount, release, Scope, withScope } from '../cv/scope.ts';
+import { sharpness } from '../cv/sharpness.ts';
+import { startTracking, track, type TrackReference } from '../cv/track.ts';
 import type { Mat, OpenCV } from '../cv/types.ts';
 import { unwarp } from '../cv/unwarp.ts';
 import { canEncodeInWorker, copyPixels, encodeInWorker } from './encode.ts';
@@ -38,6 +40,13 @@ interface CachedResult {
 
 const frames = new FrameStore();
 let cached: CachedResult | undefined;
+/** Live-tracking reference and the scope that owns its OpenCV objects. */
+let tracking: { readonly scope: Scope; readonly reference: TrackReference } | undefined;
+
+function stopTracking(): void {
+  tracking?.scope.dispose();
+  tracking = undefined;
+}
 let cv: OpenCV | undefined;
 const pending: WorkerRequest[] = [];
 // Requests are handled strictly in order, so a render never races a process.
@@ -76,11 +85,48 @@ async function handle(message: WorkerRequest, cvx: OpenCV): Promise<void> {
       return;
     }
 
-    case 'add-frame':
+    case 'track-start': {
+      stopTracking();
+      try {
+        const scope = new Scope();
+        try {
+          const reference = withScope((t) => startTracking(cvx, frameToMat(cvx, message.frame, 640, t), scope));
+          tracking = { scope, reference };
+          post({ type: 'track-started', id: message.id, features: reference.features.keypoints.size() });
+        } catch (error) {
+          scope.dispose();
+          throw error;
+        }
+      } finally {
+        closeFrame(message.frame);
+      }
+      return;
+    }
+
+    case 'track': {
+      try {
+        const ref = tracking?.reference;
+        const result = ref ? withScope((t) => track(cvx, ref, frameToMat(cvx, message.frame, 640, t))) : undefined;
+        post({ type: 'tracked', id: message.id, homography: result?.homography ?? null, inliers: result?.inliers ?? 0 });
+      } finally {
+        closeFrame(message.frame);
+      }
+      return;
+    }
+
+    case 'track-stop':
+      stopTracking();
+      post({ type: 'track-stopped', id: message.id });
+      return;
+
+    case 'add-frame': {
       // A new frame invalidates any previous result.
       dropCached();
-      post({ type: 'frames', id: message.id, count: frames.add(message.frame) });
+      // Score it for the motion-blur check (on a 1200 px copy; the frame is kept as is).
+      const score = withScope((t) => sharpness(cvx, frameToMat(cvx, message.frame, 1200, t)));
+      post({ type: 'frames', id: message.id, count: frames.add(message.frame), sharpness: score });
       return;
+    }
 
     case 'undo-frame':
       dropCached();
@@ -89,6 +135,7 @@ async function handle(message: WorkerRequest, cvx: OpenCV): Promise<void> {
 
     case 'reset':
       dropCached();
+      stopTracking();
       frames.clear();
       post({ type: 'frames', id: message.id, count: 0 });
       return;
@@ -101,7 +148,9 @@ async function handle(message: WorkerRequest, cvx: OpenCV): Promise<void> {
       dropCached();
       const edge = Math.min(MAX_WORKING_MAX_EDGE, Math.max(400, message.workingMaxEdge ?? DEFAULT_WORKING_MAX_EDGE));
       const started = performance.now();
-      const result = processCapture(cvx, frames.source(cvx, edge), {
+      const { source, region } = frames.source(cvx, edge, message.region);
+      const result = processCapture(cvx, source, {
+        ...(region ? { region } : {}),
         onProgress: (p) => {
           post({ type: 'stage', id: message.id, ...p });
         },
