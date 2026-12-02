@@ -141,13 +141,51 @@ describe('pipeline (stages 2-4)', () => {
     expect(stages).toEqual([
       'reference:0',
       'align:1',
+      'refine:1',
       'normalize:1',
       'blend:1',
       'align:2',
+      'refine:2',
       'normalize:2',
       'blend:2',
       'finish:2',
     ]);
+  });
+});
+
+describe('optical-flow refinement in the pipeline', () => {
+  /** Mean abs RGB difference to the clean frame over the print interior. */
+  function resultError(f: CaptureFixture, r: PipelineResult): number {
+    return withScope((s) => {
+      const clean = f.frame(cv, 0, s, true);
+      const [tl, tr, br, bl] = f.corners;
+      const edges: [Point, Point][] = [[tl, tr], [tr, br], [br, bl], [bl, tl]];
+      const inside = (p: Point): boolean =>
+        edges.every(([a, b]) => ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)) / distance(a, b) > 15);
+      return meanAbsDiff(r.blended, clean, inside);
+    });
+  }
+
+  it('reduces ghosting on a curled print and changes nothing on a flat one', () => {
+    for (const curl of [6, 0]) {
+      const f = makeCapture(cv, { curl });
+      try {
+        const off = processCapture(cv, sourceOf(f), { flow: false });
+        const on = processCapture(cv, sourceOf(f));
+        const [eOff, eOn] = [resultError(f, off), resultError(f, on)];
+        freeResult(off);
+        freeResult(on);
+        if (curl > 0) {
+          expect(eOn, `curl ${String(curl)}: ${eOff.toFixed(2)} → ${eOn.toFixed(2)}`).toBeLessThan(eOff * 0.9);
+          expect([...on.flowPoints.values()].every((n) => n > 50)).toBe(true);
+        } else {
+          // Flat: the homography is already right, so flow must not make it worse.
+          expect(eOn, `flat: ${eOff.toFixed(2)} → ${eOn.toFixed(2)}`).toBeLessThanOrEqual(eOff + 0.05);
+        }
+      } finally {
+        f.dispose();
+      }
+    }
   });
 });
 

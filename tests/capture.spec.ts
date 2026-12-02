@@ -2,8 +2,8 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 
 // Runs in the "camera" project: Chrome's fake camera plays
-// tests/fixtures/print.y4m, a print that holds straight-on and then at each
-// of the four guidance targets in a 10 s loop.
+// tests/fixtures/print.y4m, a print that holds straight-on and then with
+// each of the four dots under the screen center, in a 10 s loop.
 
 /** Records every live-region announcement, since each one replaces the last. */
 async function recordAnnouncements(page: Page): Promise<void> {
@@ -52,12 +52,17 @@ test.describe('capture flow (fake camera)', () => {
     const said = await announcements(page);
     for (const expected of [
       'Photo detected',
-      'Frame 1 captured',
-      'Move to target 1 of 4',
+      'Frame 1 captured. Move the phone until the circle covers one of the 4 dots.',
+      'Frame 2 captured. 3 dots left.',
+      'Frame 4 captured. 1 dot left.',
       'Frame 5 captured. Processing glare removal',
       'Glare removal finished. Opening review.',
     ]) {
       expect(said, `announced "${expected}"`).toContain(expected);
+    }
+    // Each dot was reached under the circle (the fixture visits all four).
+    for (const dot of ['top-left', 'top-right', 'bottom-right', 'bottom-left']) {
+      expect(said, `reached the ${dot} dot`).toContain(`Over the ${dot} dot. Hold still.`);
     }
     // Throttled: never the same message twice in a row.
     said.forEach((m, i) => {

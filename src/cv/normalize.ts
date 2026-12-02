@@ -1,7 +1,7 @@
 /**
  * Stage 2: luminance normalization. Mobile browsers mostly ignore
  * `exposureMode: "manual"`, so frames differ in exposure; without this the
- * percentile blend would favor whichever frame came out darkest.
+ * soft-minimum blend would favor whichever frame came out darkest.
  *
  * The L channel (Lab) of a frame is histogram-matched to frame 1. Only L is
  * changed, so colors don't shift. It runs on the frame after warping into

@@ -23,6 +23,8 @@ export interface AlignOptions {
   readonly minInliers: number;
   /** Pixels brighter than this are glare candidates and get no keypoints. */
   readonly glareThreshold: number;
+  /** ORB pyramid levels (OpenCV default 8); fewer is faster when scale barely changes. */
+  readonly pyramidLevels?: number;
 }
 
 export const DEFAULT_ALIGN_OPTIONS: AlignOptions = {
@@ -72,7 +74,7 @@ export function computeFeatures(cv: OpenCV, rgba: Mat, s: Scope, options: AlignO
     const mask = tmp.track(new cv.Mat());
     cv.bitwise_not(glare, mask);
 
-    const orb = tmp.track(new cv.ORB(options.maxFeatures));
+    const orb = tmp.track(new cv.ORB(options.maxFeatures, 1.2, options.pyramidLevels ?? 8));
     const keypoints = s.track(new cv.KeyPointVector());
     const descriptors = s.track(new cv.Mat());
     orb.detectAndCompute(small, mask, keypoints, descriptors);

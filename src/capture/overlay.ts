@@ -1,17 +1,19 @@
 /**
- * Draws the live overlay (print outline, targets, reticle) on a canvas
- * laid over the video. Colors are fixed white-on-black so the marks keep
- * 3:1 contrast over any camera image; state is shown by shape, not color.
+ * Draws the live overlay on a canvas laid over the video: the photo outline,
+ * PhotoScan-style dots on the photo, and the fixed center circle. Colors are
+ * fixed white-on-black so the marks keep 3:1 contrast over any camera image;
+ * state is shown by shape (dashed/solid, ring/filled), not color.
  */
 import type { Point, Quad } from '../cv/geometry.ts';
-import { TARGETS } from './guidance.ts';
+import { HIT_RADIUS } from './guidance.ts';
 
 export interface OverlayModel {
   readonly quad: Quad | undefined;
   readonly stable: boolean;
   readonly framesCaptured: number;
-  readonly reticle: Point | undefined;
-  readonly onTarget: boolean;
+  readonly dots: Quad | undefined;
+  readonly capturedDots: readonly boolean[];
+  readonly onDot: number | undefined;
 }
 
 /** Where the video content sits inside its element (object-fit: contain). */
@@ -37,6 +39,15 @@ function strokeTwice(ctx: CanvasRenderingContext2D, width: number): void {
   ctx.stroke();
 }
 
+function polygon(ctx: CanvasRenderingContext2D, points: readonly Point[]): void {
+  ctx.beginPath();
+  points.forEach((q, i) => {
+    if (i === 0) ctx.moveTo(q.x, q.y);
+    else ctx.lineTo(q.x, q.y);
+  });
+  ctx.closePath();
+}
+
 export function drawOverlay(canvas: HTMLCanvasElement, video: HTMLVideoElement, model: OverlayModel): void {
   const dpr = window.devicePixelRatio || 1;
   const w = canvas.clientWidth;
@@ -53,57 +64,41 @@ export function drawOverlay(canvas: HTMLCanvasElement, video: HTMLVideoElement, 
   const map = (p: Point): Point => ({ x: r.x + p.x * r.width, y: r.y + p.y * r.height });
   ctx.lineJoin = 'round';
 
+  const dotPhase = model.framesCaptured > 0 && model.dots !== undefined;
+
   if (model.quad) {
-    ctx.beginPath();
-    model.quad.forEach((p, i) => {
-      const q = map(p);
-      if (i === 0) ctx.moveTo(q.x, q.y);
-      else ctx.lineTo(q.x, q.y);
-    });
-    ctx.closePath();
-    ctx.setLineDash(model.stable ? [] : [10, 6]);
-    strokeTwice(ctx, model.stable ? 4 : 3);
+    polygon(ctx, model.quad.map(map));
+    // Before frame 1 the outline shows detection (dashed until still); after,
+    // it's a light hint of where the tracked photo is.
+    ctx.setLineDash(dotPhase ? [6, 6] : model.stable ? [] : [10, 6]);
+    strokeTwice(ctx, dotPhase ? 2 : model.stable ? 4 : 3);
     ctx.setLineDash([]);
   }
 
-  if (model.framesCaptured < 1 || model.framesCaptured > TARGETS.length) return;
-  // Targets and reticle use the same scale: offsets relative to the shorter side.
+  if (model.framesCaptured === 0) return;
+
+  // The fixed center circle: move the phone until it covers a dot.
   const unit = Math.min(r.width, r.height);
   const center = { x: r.x + r.width / 2, y: r.y + r.height / 2 };
-  const at = (o: Point): Point => ({ x: center.x + o.x * unit * 2, y: center.y + o.y * unit * 2 });
-  TARGETS.forEach((target, i) => {
-    const p = at(target.offset);
-    const done = i < model.framesCaptured - 1;
-    const current = i === model.framesCaptured - 1;
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, current ? 20 : 12, 0, Math.PI * 2);
-    if (done) {
-      ctx.fillStyle = '#ffffff';
-      ctx.fill();
-      ctx.strokeStyle = 'rgb(0 0 0 / 0.7)';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-    } else {
-      ctx.setLineDash(current ? [] : [4, 4]);
-      strokeTwice(ctx, current ? 3 : 2);
-      ctx.setLineDash([]);
-    }
-  });
-
-  if (model.reticle) {
-    const p = at(model.reticle);
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, 10, 0, Math.PI * 2);
-    if (model.onTarget) {
-      ctx.fillStyle = '#ffffff';
-      ctx.fill();
-    }
-    strokeTwice(ctx, 2);
-    ctx.beginPath();
-    ctx.moveTo(p.x - 18, p.y);
-    ctx.lineTo(p.x + 18, p.y);
-    ctx.moveTo(p.x, p.y - 18);
-    ctx.lineTo(p.x, p.y + 18);
-    strokeTwice(ctx, 2);
+  const radius = HIT_RADIUS * unit;
+  ctx.beginPath();
+  ctx.arc(center.x, center.y, radius, 0, Math.PI * 2);
+  if (model.onDot !== undefined) {
+    ctx.fillStyle = 'rgb(255 255 255 / 0.35)';
+    ctx.fill();
   }
+  strokeTwice(ctx, model.onDot !== undefined ? 5 : 3);
+
+  if (!model.dots) return;
+  model.dots.forEach((p, i) => {
+    if (model.capturedDots[i]) return; // captured dots disappear, as in PhotoScan
+    const q = map(p);
+    ctx.beginPath();
+    ctx.arc(q.x, q.y, Math.max(8, unit * 0.022), 0, Math.PI * 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+    ctx.strokeStyle = 'rgb(0 0 0 / 0.75)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+  });
 }

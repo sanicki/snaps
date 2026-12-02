@@ -96,7 +96,3 @@ export class StabilityTracker {
     this.history = [];
   }
 }
-
-export function quadCenter(quad: Quad): Point {
-  return { x: quad.reduce((s, p) => s + p.x, 0) / 4, y: quad.reduce((s, p) => s + p.y, 0) / 4 };
-}

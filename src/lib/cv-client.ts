@@ -1,6 +1,7 @@
 import type {
   DetectedQuad,
   ErrorResponse,
+  Homography,
   FinalResponse,
   FrameInput,
   ImageFormat,
@@ -96,6 +97,22 @@ export class CvClient {
   async detect(frame: FrameInput): Promise<DetectedQuad | null> {
     const r = await this.call({ type: 'detect', frame }, transferOf(frame));
     return r.type === 'detected' ? r.quad : unexpected(r);
+  }
+
+  /** Makes this preview frame the live-tracking reference; returns its feature count. */
+  async trackStart(frame: FrameInput): Promise<number> {
+    const r = await this.call({ type: 'track-start', frame }, transferOf(frame));
+    return r.type === 'track-started' ? r.features : unexpected(r);
+  }
+
+  /** Reference → current homography (normalized), or null if the print wasn't found. */
+  async track(frame: FrameInput): Promise<Homography | null> {
+    const r = await this.call({ type: 'track', frame }, transferOf(frame));
+    return r.type === 'tracked' ? r.homography : unexpected(r);
+  }
+
+  async trackStop(): Promise<void> {
+    await this.call({ type: 'track-stop' });
   }
 
   async addFrame(frame: FrameInput): Promise<number> {
