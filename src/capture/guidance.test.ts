@@ -27,7 +27,6 @@ const base: AutoCaptureInput = {
   busy: false,
   now: 10_000,
   lastCaptureAt: 0,
-  hasQuad: true,
   stable: true,
   tracking: false,
   onDot: false,
@@ -77,13 +76,13 @@ describe('dot guidance', () => {
     expect(isComplete(5)).toBe(true);
   });
 
-  it('auto-captures frame 1 on a stable outline, later frames on a covered dot', () => {
-    expect(shouldAutoCapture(base)).toBe(true);
-    expect(shouldAutoCapture({ ...base, hasQuad: false })).toBe(false);
-    expect(shouldAutoCapture({ ...base, stable: false })).toBe(false);
-    expect(shouldAutoCapture({ ...base, lastCaptureAt: 9_500 })).toBe(false);
-    const later = { ...base, framesCaptured: 2, hasQuad: false, tracking: true };
+  it('never auto-captures frame 1; later frames when the circle covers a dot', () => {
+    expect(shouldAutoCapture(base)).toBe(false);
+    expect(shouldAutoCapture({ ...base, tracking: true, onDot: true })).toBe(false);
+    const later = { ...base, framesCaptured: 2, tracking: true };
     expect(shouldAutoCapture(later)).toBe(false);
+    expect(shouldAutoCapture({ ...later, onDot: true, stable: false })).toBe(false);
+    expect(shouldAutoCapture({ ...later, onDot: true, lastCaptureAt: 9_500 })).toBe(false);
     expect(shouldAutoCapture({ ...later, onDot: true })).toBe(true);
     expect(shouldAutoCapture({ ...later, onDot: true, tracking: false })).toBe(false);
     expect(shouldAutoCapture({ ...later, onDot: true, enabled: false })).toBe(false);
@@ -92,7 +91,8 @@ describe('dot guidance', () => {
 
   it('tells the user what to do', () => {
     const g = { framesCaptured: 0, hasQuad: false, stable: false, tracking: false, onDot: false };
-    expect(instruction(g)).toMatch(/four corners/);
+    expect(instruction(g)).toMatch(/press the capture button/);
+    expect(instruction({ ...g, hasQuad: true })).toMatch(/^Photo found/);
     expect(instruction({ ...g, framesCaptured: 1, tracking: true })).toBe(
       'Move the phone until the circle covers a dot. 4 dots left.',
     );

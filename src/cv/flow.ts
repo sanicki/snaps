@@ -15,7 +15,7 @@
  * grid is median-smoothed.
  */
 import { invertHomography, scaleHomography, type Homography } from './geometry.ts';
-import { resizeToMaxEdge, toGray } from './image.ts';
+import { copyMat, resizeToMaxEdge, toGray } from './image.ts';
 import { withScope, type Scope } from './scope.ts';
 import type { Mat, OpenCV } from './types.ts';
 
@@ -63,7 +63,7 @@ export function makeFlowReference(cv: OpenCV, rgba: Mat, s: Scope, options = DEF
     const gray = toGray(cv, rgba, t);
     const { mat, scale } = resizeToMaxEdge(cv, gray, options.maxEdge, t);
     // `mat` may be `gray` itself (already small); copy so it outlives `t`.
-    return { gray: s.track(mat.clone()), scale };
+    return { gray: copyMat(cv, mat, s), scale };
   });
 }
 
@@ -422,12 +422,14 @@ export function warpWithFlow(
       const o = (y * width + x) * 2;
       m[o] = qx;
       m[o + 1] = qy;
-      v[y * width + x] = qx >= 0 && qy >= 0 && qx <= maxX && qy <= maxY ? 255 : 0;
+      // Bicubic reads a 4×4 neighbourhood: stay 1 px inside the frame.
+      v[y * width + x] = qx >= 1 && qy >= 1 && qx <= maxX - 1 && qy <= maxY - 1 ? 255 : 0;
     }
   }
   const none = s.track(new cv.Mat());
   const warped = s.track(new cv.Mat());
-  cv.remap(frame, warped, map, none, cv.INTER_LINEAR, cv.BORDER_CONSTANT, new cv.Scalar(0, 0, 0, 0));
+  // Bicubic: the frame is resampled once here, so use the sharper filter.
+  cv.remap(frame, warped, map, none, cv.INTER_CUBIC, cv.BORDER_CONSTANT, new cv.Scalar(0, 0, 0, 0));
   s.free(map);
   s.free(none);
   return { warped, valid, grid };

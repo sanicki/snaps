@@ -21,7 +21,15 @@ import {
 import { pickDefaultCamera, rearCameras, type CameraInfo } from '../camera/devices.ts';
 import { FrameGrabber, PreviewGrabber } from '../camera/grab.ts';
 import type { Homography, Quad } from '../cv/geometry.ts';
-import { DEFAULT_WORKING_MAX_EDGE, MAX_WORKING_MAX_EDGE, type PipelineStage, type StageMessage } from '../cv/protocol.ts';
+import {
+  DEFAULT_WORKING_MAX_EDGE,
+  MAX_WORKING_MAX_EDGE,
+  MIN_RELATIVE_SHARPNESS,
+  type NormalizedRect,
+  type PipelineStage,
+  type StageMessage,
+} from '../cv/protocol.ts';
+import { regionForQuad } from '../cv/roi.ts';
 import { CvError, getCvClient } from '../lib/cv-client.ts';
 import { adoptProcessed } from '../state/session.ts';
 import { announce, announceThrottled, cancelThrottled } from '../ui/announcer.ts';
@@ -147,7 +155,12 @@ export class CaptureController {
   /** Dot indices in capture order, for undo. */
   private captureOrder: number[] = [];
   private dotSmoother = new QuadSmoother({ alpha: 0.6, resetDistance: 0.25, maxMisses: 6 });
-  private dotStability = new StabilityTracker({ durationMs: 400, tolerance: 0.012 });
+  // Stricter than the outline check: dot frames are hand-held and can blur.
+  private dotStability = new StabilityTracker({ durationMs: 500, tolerance: 0.008 });
+  /** Frame 1's sharpness, to reject blurred dot frames. */
+  private referenceSharpness = 0;
+  /** The print's region in frame 1 (normalized), when its outline was found. */
+  private region: NormalizedRect | undefined;
   private lastOnDot: number | undefined;
   private lastTracking = false;
 
@@ -336,7 +349,6 @@ export class CaptureController {
         busy: this.state.capturing || this.state.processing !== undefined,
         now,
         lastCaptureAt: this.lastCaptureAt,
-        hasQuad: Boolean(this.state.quad),
         stable: this.state.stable,
         tracking: this.state.tracking,
         onDot,
@@ -426,9 +438,20 @@ export class CaptureController {
       // Frame 1's preview becomes the tracking reference: grab it with the photo.
       const preview = first ? await this.preview.grab(video) : undefined;
       const frame = await this.grabber.grab(video, this.stream?.getVideoTracks()[0]);
-      const count = await getCvClient().addFrame(frame.bitmap);
+      const { count, sharpness } = await getCvClient().addFrame(frame.bitmap);
+      if (!first && sharpness < MIN_RELATIVE_SHARPNESS * this.referenceSharpness) {
+        // Motion blur would soften the whole result: drop the frame and retry.
+        await getCvClient().undoFrame();
+        this.lastCaptureAt = performance.now();
+        this.dotStability.reset();
+        this.set({ capturing: false, stable: false });
+        announce('That frame was blurry. Hold still over the dot.');
+        return;
+      }
       const captured = [...this.state.capturedDots];
       if (first) {
+        this.referenceSharpness = sharpness;
+        this.region = this.regionFor(this.state.quad, frame.width, frame.height);
         this.outlineRef = this.state.quad;
         this.dotRefs = dotsForQuad(this.state.quad);
         this.captureOrder = [];
@@ -475,6 +498,20 @@ export class CaptureController {
     }
   }
 
+  /**
+   * The print's region in frame 1 for processing (crop before shrinking), or
+   * undefined to process the whole frame: when no outline was found, or when
+   * the captured photo's shape differs from the video preview's (Android's
+   * takePhoto can use a different crop, so preview coordinates wouldn't map).
+   */
+  private regionFor(quad: Quad | undefined, width: number, height: number): NormalizedRect | undefined {
+    const v = this.video;
+    if (!quad || !v?.videoWidth || !v.videoHeight) return undefined;
+    const previewAspect = v.videoWidth / v.videoHeight;
+    if (Math.abs(width / height / previewAspect - 1) > 0.02) return undefined;
+    return regionForQuad(quad);
+  }
+
   /** The dot a manual capture counts for when the circle isn't on one. */
   private fallbackDot(captured: readonly boolean[]): number | undefined {
     const dots = this.state.dots;
@@ -490,6 +527,7 @@ export class CaptureController {
     if (count === 0) {
       await getCvClient().trackStop();
       this.clearDots();
+      this.region = undefined;
       this.grabber.reset();
       captured.fill(false);
     } else {
@@ -529,6 +567,7 @@ export class CaptureController {
     try {
       const processed = await getCvClient().process({
         workingMaxEdge: this.state.workingEdge,
+        ...(this.region ? { region: this.region } : {}),
         onStage: (m) => {
           const label = STAGE_LABELS[m.stage](m.frame, m.frames);
           this.set({ processing: { label, fraction: stageFraction(m) } });
@@ -558,6 +597,7 @@ export class CaptureController {
   async resetFrames(): Promise<void> {
     await getCvClient().reset();
     this.clearDots();
+    this.region = undefined;
     this.grabber.reset();
     this.set({
       framesCaptured: 0,

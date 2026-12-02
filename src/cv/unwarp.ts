@@ -30,20 +30,24 @@ export function outputSize(corners: Quad): { width: number; height: number } {
 
 /** Returns a new RGBA Mat tracked by `s`. */
 export function unwarp(cv: OpenCV, rgba: Mat, options: UnwarpOptions, s: Scope): Mat {
-  let { width, height } = outputSize(options.corners);
-  if (options.maxEdge && Math.max(width, height) > options.maxEdge) {
-    const k = options.maxEdge / Math.max(width, height);
-    width = Math.max(1, Math.round(width * k));
-    height = Math.max(1, Math.round(height * k));
-  }
+  const { width, height } = outputSize(options.corners);
   const src = s.track(cv.matFromArray(4, 1, cv.CV_32FC2, options.corners.flatMap((p) => [p.x, p.y])));
   const dst = s.track(cv.matFromArray(4, 1, cv.CV_32FC2, [0, 0, width, 0, width, height, 0, height]));
   const m = s.track(cv.getPerspectiveTransform(src, dst));
   let out = s.track(new cv.Mat());
-  cv.warpPerspective(rgba, out, m, new cv.Size(width, height), cv.INTER_LINEAR, cv.BORDER_REPLICATE);
+  // Bicubic (sharper than bilinear) at full size; warpPerspective has no area
+  // filter, so a smaller preview is made afterwards with area averaging.
+  cv.warpPerspective(rgba, out, m, new cv.Size(width, height), cv.INTER_CUBIC, cv.BORDER_REPLICATE);
   s.free(src);
   s.free(dst);
   s.free(m);
+  if (options.maxEdge && Math.max(width, height) > options.maxEdge) {
+    const k = options.maxEdge / Math.max(width, height);
+    const small = s.track(new cv.Mat());
+    cv.resize(out, small, new cv.Size(Math.max(1, Math.round(width * k)), Math.max(1, Math.round(height * k))), 0, 0, cv.INTER_AREA);
+    s.free(out);
+    out = small;
+  }
 
   if (options.rotation !== 0) {
     const code = {

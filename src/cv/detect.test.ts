@@ -1,9 +1,10 @@
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { detectQuad } from './detect.ts';
+import { detectQuad, fitQuadToHull } from './detect.ts';
+import { copyMat } from './image.ts';
 import { distance, type Quad } from './geometry.ts';
 import { liveObjectCount, release, withScope } from './scope.ts';
 import { loadCv } from './testing/load-cv.ts';
-import { addGlare, photoTexture, renderScene } from './testing/synthetic.ts';
+import { addGlare, photoTexture, renderScene, rng } from './testing/synthetic.ts';
 import type { Mat, OpenCV } from './types.ts';
 
 let cv: OpenCV;
@@ -58,6 +59,86 @@ describe('Stage 1: quad detection', () => {
     const result = detectIn(truth, true);
     expect(result).toBeDefined();
     expect(maxCornerError(result!.corners, truth)).toBeLessThan(3);
+  });
+
+  const persp = cases[1]![1];
+
+  it('finds a white-bordered print on a light beige table', () => {
+    const result = withScope((s) => {
+      const scene = renderScene(cv, photo, { width: W, height: H, corners: persp, backgroundColor: [222, 212, 190] }, s);
+      return detectQuad(cv, scene);
+    });
+    expect(result).toBeDefined();
+    expect(maxCornerError(result!.corners, persp)).toBeLessThan(4);
+  });
+
+  it('finds the outline when glare washes out part of an edge', () => {
+    const result = withScope((s) => {
+      const scene = renderScene(cv, photo, { width: W, height: H, corners: persp, backgroundColor: [200, 200, 200] }, s);
+      // A reflection straddling the top edge.
+      addGlare(scene, { center: { x: 330, y: 92 }, radius: 40, strength: 1 });
+      return detectQuad(cv, scene);
+    });
+    expect(result).toBeDefined();
+    expect(maxCornerError(result!.corners, persp)).toBeLessThan(4);
+  });
+
+  it('finds a print with rounded corners (hull fit)', () => {
+    const result = withScope((s) => {
+      const rounded = copyMat(cv, photo, s);
+      const r = 24;
+      const d = rounded.data;
+      for (let y = 0; y < rounded.rows; y++) {
+        for (let x = 0; x < rounded.cols; x++) {
+          const cx = x < r ? r : x >= rounded.cols - r ? rounded.cols - 1 - r : x;
+          const cy = y < r ? r : y >= rounded.rows - r ? rounded.rows - 1 - r : y;
+          if ((x - cx) ** 2 + (y - cy) ** 2 > r * r) d[(y * rounded.cols + x) * 4 + 3] = 0;
+        }
+      }
+      const scene = renderScene(cv, rounded, { width: W, height: H, corners: persp }, s);
+      return detectQuad(cv, scene);
+    });
+    expect(result).toBeDefined();
+    // Corners land where the straight edges meet, not on the rounded arc.
+    expect(maxCornerError(result!.corners, persp)).toBeLessThan(5);
+  });
+
+  it('ignores clutter on the table around the print', () => {
+    const result = withScope((s) => {
+      const scene = renderScene(cv, photo, { width: W, height: H, corners: persp }, s);
+      const rand = rng(4);
+      const d = scene.data;
+      // Small dark objects scattered on the table, away from the print.
+      for (let k = 0; k < 40; k++) {
+        const x0 = Math.floor(rand() * (W - 20));
+        const y0 = Math.floor(rand() * (H - 20));
+        if (x0 > 80 && x0 < 560 && y0 > 60 && y0 < 420) continue;
+        for (let y = y0; y < y0 + 14; y++) for (let x = x0; x < x0 + 18; x++) d.set([20, 20, 25], (y * W + x) * 4);
+      }
+      return detectQuad(cv, scene);
+    });
+    expect(result).toBeDefined();
+    expect(maxCornerError(result!.corners, persp)).toBeLessThan(4);
+  });
+
+  it('fits a quad to a convex hull by its extreme diagonal points', () => {
+    const hull = [
+      { x: 12, y: 10 },
+      { x: 50, y: 4 },
+      { x: 95, y: 8 },
+      { x: 98, y: 50 },
+      { x: 92, y: 88 },
+      { x: 50, y: 95 },
+      { x: 8, y: 90 },
+      { x: 3, y: 48 },
+    ];
+    expect(fitQuadToHull(hull)).toEqual([
+      { x: 12, y: 10 },
+      { x: 95, y: 8 },
+      { x: 92, y: 88 },
+      { x: 8, y: 90 },
+    ]);
+    expect(fitQuadToHull(hull.slice(0, 3))).toBeUndefined();
   });
 
   it('returns nothing for an empty frame', () => {

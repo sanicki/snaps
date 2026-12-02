@@ -5,6 +5,7 @@ import type {
   FinalResponse,
   FrameInput,
   ImageFormat,
+  NormalizedRect,
   ProcessedResponse,
   Quad,
   RenderedResponse,
@@ -115,9 +116,10 @@ export class CvClient {
     await this.call({ type: 'track-stop' });
   }
 
-  async addFrame(frame: FrameInput): Promise<number> {
+  /** Stores a capture frame; returns the new frame count and the frame's sharpness. */
+  async addFrame(frame: FrameInput): Promise<{ count: number; sharpness: number }> {
     const r = await this.call({ type: 'add-frame', frame }, transferOf(frame));
-    return r.type === 'frames' ? r.count : unexpected(r);
+    return r.type === 'frames' ? { count: r.count, sharpness: r.sharpness ?? 0 } : unexpected(r);
   }
 
   async undoFrame(): Promise<number> {
@@ -129,10 +131,14 @@ export class CvClient {
     await this.call({ type: 'reset' });
   }
 
-  async process(options: { workingMaxEdge?: number; onStage?: (stage: StageMessage) => void } = {}): Promise<ProcessedResponse> {
-    const body = options.workingMaxEdge === undefined
-      ? { type: 'process' as const }
-      : { type: 'process' as const, workingMaxEdge: options.workingMaxEdge };
+  async process(
+    options: { workingMaxEdge?: number; region?: NormalizedRect; onStage?: (stage: StageMessage) => void } = {},
+  ): Promise<ProcessedResponse> {
+    const body = {
+      type: 'process' as const,
+      ...(options.workingMaxEdge === undefined ? {} : { workingMaxEdge: options.workingMaxEdge }),
+      ...(options.region === undefined ? {} : { region: options.region }),
+    };
     const r = await this.call(body, [], options.onStage);
     return r.type === 'processed' ? r : unexpected(r);
   }

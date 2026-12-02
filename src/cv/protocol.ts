@@ -24,6 +24,9 @@ export type FrameInput = ImageBitmap | RawImage;
 export type ImageFormat = 'image/png' | 'image/jpeg';
 
 export const DEFAULT_WORKING_MAX_EDGE = 2400;
+
+/** A dot frame is rejected as blurry below this fraction of frame 1's sharpness. */
+export const MIN_RELATIVE_SHARPNESS = 0.6;
 export const MAX_WORKING_MAX_EDGE = 3000;
 
 // ---- Requests (UI → worker) ----
@@ -80,8 +83,20 @@ export interface ResetRequest {
 export interface ProcessRequest {
   readonly type: 'process';
   readonly id: number;
-  /** Longest edge of the working resolution (default 2400, max 3000). */
+  /** Longest edge of the working resolution (default 2400, max 3000), applied to the region. */
   readonly workingMaxEdge?: number;
+  /**
+   * The part of frame 1 to process (normalized), normally the detected print
+   * plus a margin; the resolution budget goes to it. Default: whole frame.
+   */
+  readonly region?: NormalizedRect;
+}
+
+export interface NormalizedRect {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
 }
 
 /** Runs Stage 5 (and CLAHE) on the cached blend or frame 1, then encodes. */
@@ -185,6 +200,8 @@ export interface FramesResponse {
   readonly type: 'frames';
   readonly id: number;
   readonly count: number;
+  /** For add-frame: the new frame's sharpness (compare between frames only). */
+  readonly sharpness?: number;
 }
 
 export interface StageMessage {

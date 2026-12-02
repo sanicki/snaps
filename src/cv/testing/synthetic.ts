@@ -81,13 +81,16 @@ export interface SceneOptions {
   readonly corners: Quad;
   /** Background gray level. */
   readonly background?: number;
+  /** Background color (overrides `background`). */
+  readonly backgroundColor?: readonly [number, number, number];
 }
 
 /** Renders the photo onto a plain background at `corners`; tracked by `s`. */
 export function renderScene(cv: OpenCV, photo: Mat, options: SceneOptions, s: Scope): Mat {
   return withScope((t) => {
     const bg = options.background ?? 55;
-    const out = s.track(new cv.Mat(options.height, options.width, cv.CV_8UC4, new cv.Scalar(bg, bg + 3, bg + 8, 255)));
+    const [r, g, b] = options.backgroundColor ?? [bg, bg + 3, bg + 8];
+    const out = s.track(new cv.Mat(options.height, options.width, cv.CV_8UC4, new cv.Scalar(r, g, b, 255)));
     const src = t.track(
       cv.matFromArray(4, 1, cv.CV_32FC2, [0, 0, photo.cols, 0, photo.cols, photo.rows, 0, photo.rows]),
     );

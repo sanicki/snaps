@@ -54,12 +54,25 @@ export function labToRgba(cv: OpenCV, lab: Mat, dst: Mat, s: Scope): void {
   s.free(rgb);
 }
 
+/**
+ * An independent copy of a Mat (tracked by `s`).
+ *
+ * Don't use `mat.clone()` in this OpenCV.js build: it's Emscripten's handle
+ * clone, a second JS handle to the same C++ Mat (same pixels), not
+ * cv::Mat::clone. `copyTo` makes a real copy.
+ */
+export function copyMat(cv: OpenCV, src: Mat, s: Scope): Mat {
+  const out = s.track(new cv.Mat());
+  src.copyTo(out);
+  return out;
+}
+
 /** Extracts one channel of a multi-channel Mat. */
 export function channel(cv: OpenCV, src: Mat, index: number, s: Scope): Mat {
   const planes = s.track(new cv.MatVector());
   cv.split(src, planes);
   const plane = s.track(planes.get(index));
-  const copy = s.track(plane.clone());
+  const copy = copyMat(cv, plane, s);
   s.free(plane);
   s.free(planes);
   return copy;

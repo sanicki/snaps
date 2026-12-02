@@ -37,10 +37,17 @@ async function setAutoCapture(page: Page, on: boolean): Promise<void> {
 test.describe('capture flow (fake camera)', () => {
   test.describe.configure({ timeout: 120_000 });
 
-  test('auto-captures all five frames, processes and reaches Review', async ({ page }) => {
+  test('frame 1 by button, then auto-captures each dot, processes and reaches Review', async ({ page }) => {
     await recordAnnouncements(page);
     await openCapture(page);
     await setAutoCapture(page, true);
+
+    // Frame 1 is never automatic, even with the photo found and held still.
+    await expect(page.getByTestId('capture-instruction')).toHaveText(/^Photo found/, { timeout: 15_000 });
+    await page.waitForTimeout(2500);
+    await expect(page.getByTestId('frame-count')).toContainText('0 captured');
+    await page.getByTestId('shutter').click();
+    await expect(page.getByTestId('frame-count')).toContainText('1 captured');
 
     await expect(page).toHaveURL(/#\/review$/, { timeout: 90_000 });
     await expect(page.getByRole('heading', { level: 1, name: 'Review and adjust' })).toBeVisible();

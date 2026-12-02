@@ -21,13 +21,17 @@ export function warpWithMask(
   const h = s.track(cv.matFromArray(3, 3, cv.CV_64FC1, [...homography]));
   const size = new cv.Size(width, height);
   const warped = s.track(new cv.Mat());
-  cv.warpPerspective(rgba, warped, h, size, cv.INTER_LINEAR, cv.BORDER_CONSTANT, new cv.Scalar(0, 0, 0, 0));
+  cv.warpPerspective(rgba, warped, h, size, cv.INTER_CUBIC, cv.BORDER_CONSTANT, new cv.Scalar(0, 0, 0, 0));
 
   const ones = s.track(new cv.Mat(rgba.rows, rgba.cols, cv.CV_8UC1, new cv.Scalar(255)));
   const valid = s.track(new cv.Mat());
   cv.warpPerspective(ones, valid, h, size, cv.INTER_LINEAR, cv.BORDER_CONSTANT, new cv.Scalar(0));
   s.free(ones);
   cv.threshold(valid, valid, 254, 255, cv.THRESH_BINARY);
+  // Bicubic reads one pixel further than the mask's linear warp: shrink by 1.
+  const kernel = s.track(cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(3, 3)));
+  cv.erode(valid, valid, kernel);
+  s.free(kernel);
   s.free(h);
   return { warped, valid };
 }

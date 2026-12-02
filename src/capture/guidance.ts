@@ -1,6 +1,7 @@
 /**
- * The capture sequence, PhotoScan-style: frame 1 straight on, then one frame
- * per dot. Four dots sit on the photo itself, a quarter of the way in from
+ * The capture sequence, PhotoScan-style: frame 1 straight on, taken with the
+ * capture button (the user decides the photo is framed), then one frame
+ * per dot, taken automatically. Four dots sit on the photo itself, a quarter of the way in from
  * each corner, and move with it. The user moves the phone until the fixed
  * circle in the center of the screen covers a dot, which tilts the view so
  * the glare moves across the print. Dots can be taken in any order.
@@ -89,9 +90,7 @@ export interface AutoCaptureInput {
   readonly busy: boolean;
   readonly now: number;
   readonly lastCaptureAt: number;
-  /** Frame 1: the photo outline is detected and has held still. */
-  readonly hasQuad: boolean;
-  /** Frame 1: outline stable; later frames: the tracked view has held still. */
+  /** The tracked view has held still. */
   readonly stable: boolean;
   /** Later frames: the photo is being tracked. */
   readonly tracking: boolean;
@@ -101,10 +100,11 @@ export interface AutoCaptureInput {
   readonly cooldownMs?: number;
 }
 
+/** Dot frames only: frame 1 always comes from the capture button. */
 export function shouldAutoCapture(input: AutoCaptureInput): boolean {
+  if (input.framesCaptured === 0) return false;
   if (!input.enabled || input.busy || !input.stable || isComplete(input.framesCaptured)) return false;
   if (input.now - input.lastCaptureAt < (input.cooldownMs ?? 1200)) return false;
-  if (input.framesCaptured === 0) return input.hasQuad;
   return input.tracking && input.onDot;
 }
 
@@ -117,11 +117,12 @@ export interface GuidanceInput {
 }
 
 /** The on-screen instruction for the current state. */
-export function instruction({ framesCaptured, hasQuad, stable, tracking, onDot }: GuidanceInput): string {
+export function instruction({ framesCaptured, hasQuad, tracking, onDot }: GuidanceInput): string {
   if (isComplete(framesCaptured)) return 'All frames captured.';
   if (framesCaptured === 0) {
-    if (!hasQuad) return 'Point the camera at the photo so all four corners are visible.';
-    return stable ? 'Hold still…' : 'Hold the phone straight above the photo.';
+    return hasQuad
+      ? 'Photo found. Hold the phone straight above it and press the capture button.'
+      : 'Fit the whole photo in view, straight on, then press the capture button.';
   }
   if (!tracking) return 'Point the camera back at the photo.';
   if (onDot) return 'Hold still…';

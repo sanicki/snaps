@@ -91,3 +91,12 @@ On an Android phone and an iPhone, with real glossy prints (one with a ceiling l
 - [ ] A nearly blank print (e.g. mostly sky) either tracks or shows the "little detail to follow" message, and the capture button still completes the scan.
 - [ ] Processing a 5-frame scan at Standard detail takes about 10 s or less (desktop reference: 3.7–4.0 s).
 - [ ] TalkBack / VoiceOver: "Frame 1 captured. Move the phone until the circle covers one of the 4 dots.", "Over the top-left dot. Hold still.", "Frame 3 captured. 2 dots left." and "Photo lost…" are spoken at the right moments.
+
+## Edge finding and image quality
+
+- [ ] Frame 1 is never taken automatically; the instruction says "Photo found…" when the outline is detected and the capture button takes it. With no outline found, the button still works.
+- [ ] Open Camera details after a capture and note "Stream" and "Last capture" (resolution and `takePhoto` / `video-frame`), plus the phone and browser. This shows how much of the quality gap comes from video frames.
+- [ ] After processing, Review's caption shows the blend size: it should be close to the print's size in the camera's native pixels (larger than before this change).
+- [ ] Review's initial corners sit on the print's edges in these cases: white print on a light table, print with glare across an edge, print with rounded corners, print on a cluttered table.
+- [ ] Move the phone quickly onto a dot: the app says "That frame was blurry…" and captures again once you hold still. Normal careful captures aren't rejected.
+- [ ] Compare the saved PNG with a camera-app photo of the same print at 100% zoom: sharpness, noise and banding in smooth areas (skies, skin).

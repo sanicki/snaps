@@ -13,7 +13,8 @@ import { Icon } from '../ui/Icon.tsx';
 import { showSnackbar } from '../ui/snackbar.ts';
 import { ViewTitle } from './ViewTitle.tsx';
 
-const PREVIEW_EDGE = 1200;
+// Sharp enough for phone screens (about 3 device pixels per CSS pixel).
+const PREVIEW_EDGE = 1600;
 const EDIT_DEBOUNCE_MS = 180;
 
 /** "Frame 3 couldn't be aligned and was left out." */
@@ -124,7 +125,7 @@ function ReviewEditor({ result }: { readonly result: ScanResult }) {
       rotation: 0,
       clahe: false,
       format: 'image/jpeg',
-      quality: 0.85,
+      quality: 0.9,
       maxEdge: PREVIEW_EDGE,
     })
       .then((image) => {
@@ -143,7 +144,7 @@ function ReviewEditor({ result }: { readonly result: ScanResult }) {
     const id = ++generation.current;
     setUpdating(true);
     const timer = setTimeout(() => {
-      const common = { corners: edits.corners, rotation: edits.rotation, format: 'image/jpeg' as const, quality: 0.85, maxEdge: PREVIEW_EDGE };
+      const common = { corners: edits.corners, rotation: edits.rotation, format: 'image/jpeg' as const, quality: 0.9, maxEdge: PREVIEW_EDGE };
       (async () => {
         const after = await renderWithRecovery({ ...common, source: 'result', clahe: edits.clahe });
         const before = await renderWithRecovery({ ...common, source: 'reference', clahe: false });
