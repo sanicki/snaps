@@ -142,3 +142,13 @@ A Snaps result was compared with PhotoScan's for the same print. Measured: 691×
   - The "Before" side of the comparison stays unprocessed.
 - **Raw-frames debug export:** a ZIP (store-only writer in `zip.ts`, verified with Python's `zipfile` including CRCs) of every capture as a full-resolution JPEG at 0.95, plus `capture.json`. Built from a capture log (`state/capture-log.ts`) the controller fills in. Available in Review's Debug section and Capture's Camera details. Frames last until Retake, a new scan or a reload.
 - **The blur at matched size isn't fixed yet.** It needs the raw frames to diagnose; candidates are motion blur and video noise reduction in low light, or residual misalignment.
+
+## Fix: "Maximum call stack size exceeded" at full photo resolution
+
+- **Cause:** `fitVignetting` computed `Math.max(...xs) - Math.min(...xs)` over its brightness samples. Spreading passes every element as a function argument, and with full-size photos (also new in the same change) the region yields 100k+ samples, past the browser's argument limit. The tests only used ≤ 1200 px frames (~30k samples), so it never triggered there.
+- **Fix:** loop-based `maxOf` / `minOf` helpers (`geometry.ts`), used everywhere `Math.max/min` took a spread, including the harmless four-element cases.
+- **Prevention:**
+  - An ESLint rule bans spreading into `Math.max`/`Math.min` anywhere in `src`.
+  - The earlier `.clone()` ban and this rule now share one config: a later flat-config block's `no-restricted-syntax` replaces an earlier one, which had been silently disabling the new rule in `src/cv`.
+  - A pipeline test runs a 12 MP (4000×3000) capture with the print region, flow and vignetting, the real phone path. It fails with the original error when the old code is restored, and takes ~16 s.
+- Also checked in Chromium's worker at 12 MP: 5 frames in 5.0 s, peak heap 128 MiB, export of five 4000×3000 JPEGs.

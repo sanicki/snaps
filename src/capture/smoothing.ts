@@ -4,7 +4,7 @@
  * drawn outline, and a short history tells when the print has held still.
  * All coordinates are normalized (0..1).
  */
-import type { Point, Quad } from '../cv/geometry.ts';
+import { maxOf, type Point, type Quad } from '../cv/geometry.ts';
 
 export interface SmootherOptions {
   /** Weight of the newest detection (0..1). */
@@ -22,7 +22,7 @@ const CORNERS = [0, 1, 2, 3] as const;
 
 /** Largest distance between corresponding corners. */
 function maxCornerDistance(a: Quad, b: Quad): number {
-  return Math.max(...CORNERS.map((i) => dist(a[i], b[i])));
+  return maxOf(CORNERS.map((i) => dist(a[i], b[i])));
 }
 
 export class QuadSmoother {

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { applyHomography, distance, invertHomography, type Point } from './geometry.ts';
+import { minOf, maxOf, applyHomography, distance, invertHomography, type Point } from './geometry.ts';
 import { copyMat, heapBytes } from './image.ts';
 import { NotEnoughFramesError, processCapture, type FrameSource, type PipelineResult } from './pipeline.ts';
 import { liveObjectCount, release, withScope } from './scope.ts';
@@ -158,11 +158,11 @@ describe('processing only the print region', () => {
     // The print's bounding box plus a 12% margin, in frame-1 pixels.
     const xs = fixture.corners.map((p) => p.x);
     const ys = fixture.corners.map((p) => p.y);
-    const w = Math.max(...xs) - Math.min(...xs);
-    const h = Math.max(...ys) - Math.min(...ys);
+    const w = maxOf(xs) - minOf(xs);
+    const h = maxOf(ys) - minOf(ys);
     const region = {
-      x: Math.round(Math.min(...xs) - 0.12 * w),
-      y: Math.round(Math.min(...ys) - 0.12 * h),
+      x: Math.round(minOf(xs) - 0.12 * w),
+      y: Math.round(minOf(ys) - 0.12 * h),
       width: Math.round(w * 1.24),
       height: Math.round(h * 1.24),
     };
@@ -186,6 +186,34 @@ describe('processing only the print region', () => {
       freeResult(r);
     }
   });
+});
+
+describe('full phone resolution', () => {
+  // Regression guard: unit tests at small sizes missed a crash (a call-stack
+  // overflow) that only appeared with 12 MP photos. This runs the real path:
+  // 4000×3000 frames, the print region, flow and vignetting correction.
+  it('processes a 12 MP capture with the print region', () => {
+    const big = makeCapture(cv, { width: 4000, height: 3000, vignette: 0.3 });
+    try {
+      const xs = big.corners.map((p) => p.x);
+      const ys = big.corners.map((p) => p.y);
+      const region = {
+        x: Math.round(minOf(xs) - 0.12 * (maxOf(xs) - minOf(xs))),
+        y: Math.round(minOf(ys) - 0.12 * (maxOf(ys) - minOf(ys))),
+        width: Math.round((maxOf(xs) - minOf(xs)) * 1.24),
+        height: Math.round((maxOf(ys) - minOf(ys)) * 1.24),
+      };
+      const r = processCapture(cv, sourceOf(big), { region });
+      expect(r.accepted).toEqual([0, 1, 2, 3, 4]);
+      expect([r.width, r.height]).toEqual([region.width, region.height]);
+      expect(r.vignetting).toBeGreaterThan(0.2);
+      expect(r.cornersDetected).toBe(true);
+      freeResult(r);
+    } finally {
+      big.dispose();
+    }
+    expect(liveObjectCount()).toBe(3); // fixture photo + the suite's kept result Mats
+  }, 180_000);
 });
 
 describe('optical-flow refinement in the pipeline', () => {

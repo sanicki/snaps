@@ -18,7 +18,7 @@
  * and at the end the blend (which then carries frame 1's vignetting) is
  * corrected with the median k.
  */
-import { invertHomography, type Homography } from './geometry.ts';
+import { invertHomography, maxOf, minOf, type Homography } from './geometry.ts';
 import type { Rect } from './roi.ts';
 
 /** Where a region pixel sat in a frame: frame size and the frame → reference homography. */
@@ -92,7 +92,9 @@ export function fitVignetting(
     }
   }
   if (xs.length < 200) return { k: 0, samples: xs.length };
-  const range = Math.max(...xs) - Math.min(...xs);
+  // Not Math.max(...xs): at full photo resolution xs has 100k+ samples,
+  // and spreading them as arguments overflows the call stack.
+  const range = maxOf(xs) - minOf(xs);
   if (range < 0.05) return { k: 0, samples: xs.length };
 
   let keep = xs.map(() => true);

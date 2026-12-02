@@ -72,6 +72,22 @@ describe('lens vignetting', () => {
     }
   });
 
+  it('handles a full phone-resolution region without overflowing the stack', () => {
+    // Regression: Math.max(...samples) threw "Maximum call stack size
+    // exceeded" on a real phone once captures reached full photo size.
+    const w = 3000;
+    const h = 2250;
+    const luma = new Uint8Array(w * h).fill(120);
+    const valid = new Uint8Array(w * h).fill(255);
+    const fit = fitVignetting(luma, luma, valid, w, h, {
+      frameWidth: 4000,
+      frameHeight: 3000,
+      region: { x: 500, y: 375, width: w, height: h },
+      homography: [1, 0, 300, 0, 1, 200, 0, 0, 1],
+    });
+    expect(fit.k).toBeLessThan(0.05);
+  });
+
   it('gives brighter, more accurate highlights in the blend', () => {
     const source: FrameSource = { count: 5, load: (i, s) => fixture.frame(cv, i, s) };
     const measure = (r: PipelineResult): { error: number; bias: number } =>

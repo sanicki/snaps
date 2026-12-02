@@ -60,6 +60,23 @@ export function isConvex(points: readonly Point[]): boolean {
   return sign !== 0;
 }
 
+/**
+ * Largest / smallest value of an array. Use these instead of
+ * Math.max(...values): spreading passes every element as an argument, which
+ * overflows the call stack for large arrays (~100k elements in browsers).
+ */
+export function maxOf(values: Iterable<number>): number {
+  let m = -Infinity;
+  for (const v of values) if (v > m) m = v;
+  return m;
+}
+
+export function minOf(values: Iterable<number>): number {
+  let m = Infinity;
+  for (const v of values) if (v < m) m = v;
+  return m;
+}
+
 export function distance(a: Point, b: Point): number {
   return Math.hypot(a.x - b.x, a.y - b.y);
 }

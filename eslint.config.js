@@ -2,6 +2,19 @@ import js from '@eslint/js';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
+// Shared so blocks don't silently replace each other: a later block's
+// `no-restricted-syntax` overrides an earlier one entirely.
+const noLargeSpread = {
+  // Spreading a large array into a call overflows the call stack (this
+  // crashed processing at full photo resolution). Use maxOf/minOf.
+  selector: "CallExpression[callee.object.name='Math'][callee.property.name=/^(max|min)$/] > SpreadElement",
+  message: 'Use maxOf()/minOf() from src/cv/geometry.ts: spreading a large array overflows the call stack.',
+};
+const noMatClone = {
+  selector: "CallExpression[callee.property.name='clone'][arguments.length=0]",
+  message: 'Use copyMat() from src/cv/image.ts: Mat.clone() shares pixels in OpenCV.js.',
+};
+
 export default tseslint.config(
   { ignores: ['dist', 'dev-dist', 'coverage', 'playwright-report', 'test-results'] },
   js.configs.recommended,
@@ -21,6 +34,9 @@ export default tseslint.config(
   {
     files: ['src/**/*.{ts,tsx}'],
     languageOptions: { globals: globals.browser },
+    rules: {
+      'no-restricted-syntax': ['error', noLargeSpread],
+    },
   },
   {
     // Pixel loops index typed arrays within checked bounds; with
@@ -34,10 +50,7 @@ export default tseslint.config(
     files: ['src/cv/**/*.ts', 'src/workers/**/*.ts'],
     rules: {
       // OpenCV.js's Mat.clone() is Emscripten's handle clone (shared pixels); use copyMat().
-      'no-restricted-syntax': [
-        'error',
-        { selector: "CallExpression[callee.property.name='clone'][arguments.length=0]", message: 'Use copyMat() from src/cv/image.ts: Mat.clone() shares pixels in OpenCV.js.' },
-      ],
+      'no-restricted-syntax': ['error', noLargeSpread, noMatClone],
       '@typescript-eslint/no-unsafe-argument': 'off',
       '@typescript-eslint/no-unsafe-assignment': 'off',
       '@typescript-eslint/no-unsafe-member-access': 'off',
