@@ -1,3 +1,4 @@
+import { minOf } from './geometry.ts';
 import { describe, expect, it } from 'vitest';
 import { boundaryWeights, luma, SoftMinAccumulator } from './softmin.ts';
 
@@ -36,7 +37,7 @@ describe('Stage 4: soft minimum', () => {
     const values = [[100, 100, 100], [110, 110, 110], [104, 104, 104], [180, 180, 180]] as const;
     const t = 6;
     const ys = values.map(([r, g, b]) => luma(r, g, b));
-    const ymin = Math.min(...ys);
+    const ymin = minOf(ys);
     const ws = ys.map((y) => Math.exp(-(y - ymin) / t));
     const expected = Math.round(values.reduce((s, v, i) => s + v[0] * ws[i]!, 0) / ws.reduce((s, w) => s + w, 0));
     expect(blend(values.map(([r, g, b]) => px(r, g, b)), undefined, t)[0]).toBe(expected);

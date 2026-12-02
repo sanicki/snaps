@@ -14,7 +14,7 @@
  *   a bitten edge), a quadrilateral is fitted to its convex hull;
  * - candidates are scored by area and how rectangular they are, not just area.
  */
-import { isConvex, orderCorners, signedArea, type Point, type Quad } from './geometry.ts';
+import { isConvex, maxOf, orderCorners, signedArea, type Point, type Quad } from './geometry.ts';
 import { median8u } from './image.ts';
 import { withScope, type Scope } from './scope.ts';
 import type { Mat, OpenCV } from './types.ts';
@@ -200,7 +200,7 @@ export function refineCornersByEdges(quad: Quad, outline: readonly Point[]): Qua
   }
   const refined = corners as unknown as Quad;
   const diag = Math.hypot(quad[2].x - quad[0].x, quad[2].y - quad[0].y);
-  const moved = Math.max(...refined.map((p, i) => Math.hypot(p.x - quad[i]!.x, p.y - quad[i]!.y)));
+  const moved = maxOf(refined.map((p, i) => Math.hypot(p.x - quad[i]!.x, p.y - quad[i]!.y)));
   return isConvex(refined) && moved < 0.08 * diag ? refined : quad;
 }
 

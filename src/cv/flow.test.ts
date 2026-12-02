@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fillGaps, makeFlowReference, measureFlow, medianSmooth, warpWithFlow } from './flow.ts';
-import { distance, invertHomography, type Point } from './geometry.ts';
+import { maxOf, distance, invertHomography, type Point } from './geometry.ts';
 import { liveObjectCount, withScope } from './scope.ts';
 import { loadCv } from './testing/load-cv.ts';
 import { makeCapture, type CaptureFixture } from './testing/synthetic.ts';
@@ -72,7 +72,7 @@ describe('Stage 3b: grid optical-flow refinement', () => {
       const flowRef = makeFlowReference(cv, ref, s);
       const valid = s.track(new cv.Mat(flowRef.gray.rows, flowRef.gray.cols, cv.CV_8UC1, new cv.Scalar(255)));
       const grid = measureFlow(cv, flowRef, flowRef.gray, valid);
-      const maxFlow = Math.max(...grid.flow.map(Math.abs));
+      const maxFlow = maxOf(grid.flow.map(Math.abs));
       expect(maxFlow).toBeLessThan(0.2);
     });
   });

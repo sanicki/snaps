@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { detectQuad, fitQuadToHull } from './detect.ts';
 import { copyMat } from './image.ts';
-import { distance, type Quad } from './geometry.ts';
+import { maxOf, distance, type Quad } from './geometry.ts';
 import { liveObjectCount, release, withScope } from './scope.ts';
 import { loadCv } from './testing/load-cv.ts';
 import { addGlare, photoTexture, renderScene, rng } from './testing/synthetic.ts';
@@ -35,7 +35,7 @@ function detectIn(corners: Quad, glare = false, background = 55) {
 }
 
 function maxCornerError(found: Quad, truth: Quad): number {
-  return Math.max(...found.map((p, i) => distance({ x: p.x * W, y: p.y * H }, truth[i]!)));
+  return maxOf(found.map((p, i) => distance({ x: p.x * W, y: p.y * H }, truth[i]!)));
 }
 
 describe('Stage 1: quad detection', () => {

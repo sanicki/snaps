@@ -6,7 +6,7 @@
  * whole frame to 2400 px would leave the print ~1400 px wide; scaling so the
  * print's region is 2400 px keeps it near the camera's native resolution.
  */
-import type { Quad } from './geometry.ts';
+import { maxOf, minOf, type Quad } from './geometry.ts';
 
 /** A rectangle; normalized (0..1) or in pixels depending on context. */
 export interface Rect {
@@ -27,10 +27,10 @@ export const MAX_LOADED_EDGE = 4096;
 export function regionForQuad(quad: Quad, margin = 0.12): Rect {
   const xs = quad.map((p) => p.x);
   const ys = quad.map((p) => p.y);
-  const x0 = Math.min(...xs);
-  const y0 = Math.min(...ys);
-  const w = Math.max(...xs) - x0;
-  const h = Math.max(...ys) - y0;
+  const x0 = minOf(xs);
+  const y0 = minOf(ys);
+  const w = maxOf(xs) - x0;
+  const h = maxOf(ys) - y0;
   const left = Math.max(0, x0 - margin * w);
   const top = Math.max(0, y0 - margin * h);
   const right = Math.min(1, x0 + w + margin * w);
