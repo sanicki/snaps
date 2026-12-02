@@ -211,6 +211,22 @@ export interface FixtureOptions {
    * (like a slightly curled print seen from different angles).
    */
   readonly curl?: number;
+  /** Lens vignetting: brightness × exp(−k r²) around each frame's own center (r over the half-diagonal). */
+  readonly vignette?: number;
+}
+
+/** Darkens toward the frame's edges in place, like a lens: × exp(−k r²). */
+export function applyVignette(rgba: Mat, k: number): void {
+  const { cols: w, rows: h } = rgba;
+  const d = rgba.data;
+  const norm = (w * w + h * h) / 4;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const g = Math.exp((-k * ((x - w / 2) ** 2 + (y - h / 2) ** 2)) / norm);
+      const o = (y * w + x) * 4;
+      for (let c = 0; c < 3; c++) d[o + c] = Math.round(d[o + c]! * g);
+    }
+  }
 }
 
 /**
@@ -250,6 +266,7 @@ export function makeCapture(cv: OpenCV, options: FixtureOptions = {}): CaptureFi
   const height = options.height ?? 900;
   const frames = options.frames ?? 5;
   const curl = options.curl ?? 0;
+  const vignette = options.vignette ?? 0;
   const k = width / 1200;
   const photoW = Math.round(760 * k);
   const photoH = Math.round(560 * k);
@@ -304,6 +321,8 @@ export function makeCapture(cv: OpenCV, options: FixtureOptions = {}): CaptureFi
       if (!clean) {
         applyGain(out, gains[i]!);
         addGlare(out, glare[i]!);
+        // The lens darkens everything it sees, reflections included.
+        if (vignette > 0) applyVignette(out, vignette);
       }
       return out;
     },

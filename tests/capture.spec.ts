@@ -109,6 +109,33 @@ test.describe('capture flow (fake camera)', () => {
     await expect(page).toHaveURL(/#\/review$/, { timeout: 60_000 });
     await expect(page.getByTestId('review-result')).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText(/of 3 frames/)).toBeVisible();
+
+    // The fake camera is 480×360: Review warns that the capture was low-resolution.
+    await expect(page.getByTestId('low-resolution')).toContainText('480×360');
+
+    // Debug export: one ZIP with every raw frame and the capture details.
+    const debug = page.getByTestId('debug-export');
+    await debug.locator('summary').click();
+    const downloadEvent = page.waitForEvent('download');
+    await debug.getByRole('button', { name: 'Download raw frames' }).click();
+    const download = await downloadEvent;
+    expect(download.suggestedFilename()).toMatch(/^snaps-\d{8}-\d{6}-raw-frames\.zip$/);
+    const zipPath = await download.path();
+    const { execFileSync } = await import('node:child_process');
+    const listing = JSON.parse(
+      execFileSync(
+        'python3',
+        [
+          '-c',
+          'import sys,zipfile,json;z=zipfile.ZipFile(sys.argv[1]);z.testzip();print(json.dumps({"names":z.namelist(),"info":json.loads(z.read("capture.json"))}))',
+          zipPath,
+        ],
+        { encoding: 'utf8' },
+      ),
+    ) as { names: string[]; info: { frames: unknown[]; capture: { frames: { method: string; width: number }[] } } };
+    expect(listing.names).toEqual(['frame-1.jpg', 'frame-2.jpg', 'frame-3.jpg', 'capture.json']);
+    expect(listing.info.capture.frames).toHaveLength(3);
+    expect(listing.info.capture.frames[0]?.width).toBe(480);
   });
 
   for (const colorScheme of ['light', 'dark'] as const) {

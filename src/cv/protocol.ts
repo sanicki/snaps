@@ -108,6 +108,8 @@ export interface RenderRequest {
   readonly corners: Quad;
   readonly rotation: Rotation;
   readonly clahe: boolean;
+  /** Auto levels (black/white point stretch on the output). Default off. */
+  readonly autoLevels?: boolean;
   readonly format: ImageFormat;
   /** JPEG quality, 0..1 (ignored for PNG). */
   readonly quality?: number;
@@ -126,8 +128,15 @@ export interface LoadResultRequest {
   readonly reference: FrameInput;
 }
 
+/** Debug: the stored capture frames as full-resolution JPEGs. */
+export interface ExportFramesRequest {
+  readonly type: 'export-frames';
+  readonly id: number;
+}
+
 export type WorkerRequest =
   | PingRequest
+  | ExportFramesRequest
   | LoadResultRequest
   | DetectRequest
   | TrackStartRequest
@@ -229,6 +238,19 @@ export interface ProcessedResponse {
   readonly durationMs: number;
 }
 
+export interface ExportedFrame {
+  readonly width: number;
+  readonly height: number;
+  readonly jpeg: Blob;
+}
+
+export interface ExportedFramesResponse {
+  readonly type: 'exported-frames';
+  readonly id: number;
+  /** Empty once the frames are gone (after Retake, a new scan or a reload). */
+  readonly frames: readonly ExportedFrame[];
+}
+
 export interface LoadedResponse {
   readonly type: 'loaded';
   readonly id: number;
@@ -272,6 +294,7 @@ export type WorkerResponse =
   | StageMessage
   | ProcessedResponse
   | LoadedResponse
+  | ExportedFramesResponse
   | RenderedResponse
   | ErrorResponse;
 

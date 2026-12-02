@@ -1,8 +1,24 @@
 /** Grabbing frames from the live video. */
 
 /** Minimal typing for ImageCapture (Chrome on Android; not in TypeScript's DOM lib). */
+interface MediaSettingsRange {
+  readonly max?: number;
+  readonly min?: number;
+}
+
+export interface PhotoCapabilitiesLike {
+  readonly imageWidth?: MediaSettingsRange;
+  readonly imageHeight?: MediaSettingsRange;
+}
+
+interface PhotoSettingsLike {
+  imageWidth?: number;
+  imageHeight?: number;
+}
+
 interface ImageCaptureLike {
-  takePhoto(): Promise<Blob>;
+  takePhoto(settings?: PhotoSettingsLike): Promise<Blob>;
+  getPhotoCapabilities?(): Promise<PhotoCapabilitiesLike>;
 }
 type ImageCaptureCtor = new (track: MediaStreamTrack) => ImageCaptureLike;
 
@@ -11,6 +27,19 @@ function imageCaptureCtor(): ImageCaptureCtor | undefined {
 }
 
 export type GrabMethod = 'takePhoto' | 'video-frame';
+
+/** Captures below this many pixels are flagged as low resolution (results will be soft). */
+export const LOW_RESOLUTION_PIXELS = 3_000_000;
+
+/**
+ * Settings asking takePhoto for the camera's largest photo. Without them,
+ * some Android devices return a photo at the video stream's size.
+ */
+export function maxPhotoSettings(caps: PhotoCapabilitiesLike | undefined): PhotoSettingsLike | undefined {
+  const w = caps?.imageWidth?.max;
+  const h = caps?.imageHeight?.max;
+  return w && h ? { imageWidth: w, imageHeight: h } : undefined;
+}
 
 export interface GrabbedFrame {
   readonly bitmap: ImageBitmap;
@@ -29,18 +58,35 @@ export interface GrabbedFrame {
 export class FrameGrabber {
   private method: GrabMethod | undefined;
   private canvas: HTMLCanvasElement | undefined;
+  private capture: { track: MediaStreamTrack; ic: ImageCaptureLike; settings: PhotoSettingsLike | undefined } | undefined;
 
   /** Forget the method chosen for the previous scan. */
   reset(): void {
     this.method = undefined;
   }
 
+  /** One ImageCapture per track, with the maximum photo size looked up once. */
+  private async imageCapture(Ctor: ImageCaptureCtor, track: MediaStreamTrack): Promise<{ ic: ImageCaptureLike; settings: PhotoSettingsLike | undefined }> {
+    if (this.capture?.track !== track) {
+      const ic = new Ctor(track);
+      const caps = await ic.getPhotoCapabilities?.().catch(() => undefined);
+      this.capture = { track, ic, settings: maxPhotoSettings(caps) };
+    }
+    return this.capture;
+  }
+
   async grab(video: HTMLVideoElement, track: MediaStreamTrack | undefined): Promise<GrabbedFrame> {
     const Ctor = imageCaptureCtor();
     if (this.method !== 'video-frame' && Ctor && track) {
       try {
-        const blob = await new Ctor(track).takePhoto();
+        const { ic, settings } = await this.imageCapture(Ctor, track);
+        const blob = await ic.takePhoto(settings);
         const bitmap = await createImageBitmap(blob);
+        // A "photo" smaller than the video picture helps nobody: use video frames instead.
+        if (this.method === undefined && bitmap.width * bitmap.height < video.videoWidth * video.videoHeight) {
+          bitmap.close();
+          throw new Error('takePhoto returned less than the video stream');
+        }
         this.method = 'takePhoto';
         return { bitmap, width: bitmap.width, height: bitmap.height, method: 'takePhoto' };
       } catch {

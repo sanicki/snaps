@@ -205,6 +205,20 @@ async function handle(message: WorkerRequest, cvx: OpenCV): Promise<void> {
     case 'render':
       await render(message, cvx);
       return;
+
+    case 'export-frames': {
+      const out = [];
+      for (const frame of frames.all()) {
+        const canvas = new OffscreenCanvas(frame.width, frame.height);
+        const ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error('2D OffscreenCanvas is unavailable');
+        if (isRawImage(frame)) ctx.putImageData(new ImageData(new Uint8ClampedArray(frame.data), frame.width, frame.height), 0, 0);
+        else ctx.drawImage(frame, 0, 0);
+        out.push({ width: frame.width, height: frame.height, jpeg: await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.95 }) });
+      }
+      post({ type: 'exported-frames', id: message.id, frames: out });
+      return;
+    }
   }
 }
 
@@ -216,9 +230,8 @@ async function render(message: RenderRequest, cvx: OpenCV): Promise<void> {
   const source = message.source === 'result' ? cached.blended : cached.reference;
   // Copy the pixels out and free every Mat before awaiting the encoder.
   const { pixels, width, height } = withScope((s) => {
-    const options = message.maxEdge === undefined
-      ? { corners: message.corners, rotation: message.rotation, clahe: message.clahe }
-      : { corners: message.corners, rotation: message.rotation, clahe: message.clahe, maxEdge: message.maxEdge };
+    const base = { corners: message.corners, rotation: message.rotation, clahe: message.clahe, autoLevels: message.autoLevels ?? false };
+    const options = message.maxEdge === undefined ? base : { ...base, maxEdge: message.maxEdge };
     const out = unwarp(cvx, source, options, s);
     return { pixels: copyPixels(out), width: out.cols, height: out.rows };
   });

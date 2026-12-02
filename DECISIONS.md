@@ -124,3 +124,21 @@ Reported on a phone: the app had trouble finding the photo in frame 1, and the o
 - **Exposure matching without the Lab round trip:** histogram matching on luma (from RGB), with the curve box-smoothed and kept monotonic, applied as a per-pixel RGB gain. That's a single rounding with no 8-bit Lab quantization, and it keeps color ratios. A test confirms an underexposed frame's colors return to frame 1's (a/b difference < 1).
 - **Review preview** is 1600 px at JPEG quality 0.9 (was 1200 px at 0.85), enough for ~3× phone screens. Saved scans are unaffected (full-resolution PNG).
 - **Not fixable in a web app:** video frames (iOS Safari, or Android when `takePhoto()` fails) lack the camera app's multi-frame processing and are often 1080p. The README lists it under known limitations.
+
+## Real-scan comparison with PhotoScan
+
+A Snaps result was compared with PhotoScan's for the same print. Measured: 691×1035 vs 2333×3500 px (12× fewer pixels); at matched size, about half the gradient and fine detail; brightest 1% at 172 vs 228; blacks and dark-area color were already fine. Changes:
+
+- **Max photo size from `takePhoto()`.** Snaps called it without settings, and some Android devices then return a video-sized photo. Now `getPhotoCapabilities()` is queried once per track and the maximum `imageWidth`/`imageHeight` requested. If the first "photo" has fewer pixels than the video picture, the scan uses video frames instead.
+- **Low-resolution warning** in Review when frame 1 is under 3 MP, naming the resolution and method.
+- **Lens vignetting correction** (`vignette.ts`): the likely cause of the dull highlights. Moving over the dots puts every print area near a frame edge in some frame, the lens darkens it there, and the soft minimum picks that copy.
+  - A free-form local gain map matched to frame 1 was rejected: it would copy frame 1's glare halos into the other frames and bring the haze back.
+  - Instead, a radial model per frame's optical center: Y = Y_true · exp(−k r²), fitted robustly per frame against frame 1 (ln-ratio = c − k·Δr², two rounds of MAD trimming, glare and near-black excluded, k clamped to 0..1.2).
+  - Each frame is corrected to frame 1's vignetting, and the blend is then de-vignetted with the median k.
+  - Measured on a k = 0.35 synthetic capture: k fitted as 0.36; mean error 8.30 → 1.03, bias −8.21 → −0.05, brightest 1% 221 → 237 (clean print: 235). A capture without vignetting fits k < 0.05.
+- **Auto levels** (`levels.ts`), on by default with a Review switch; drafts saved earlier read as on.
+  - Measured on the cropped, unwarped print only (0.5% / 99.5% luma percentiles), with one linear map on R, G and B.
+  - The black point is kept and the gain capped at 2×, so a low-key photo stays dark. A 1.6× cap was tried first and was too weak for hazy scans; the real scan needs about 1.5×.
+  - The "Before" side of the comparison stays unprocessed.
+- **Raw-frames debug export:** a ZIP (store-only writer in `zip.ts`, verified with Python's `zipfile` including CRCs) of every capture as a full-resolution JPEG at 0.95, plus `capture.json`. Built from a capture log (`state/capture-log.ts`) the controller fills in. Available in Review's Debug section and Capture's Camera details. Frames last until Retake, a new scan or a reload.
+- **The blur at matched size isn't fixed yet.** It needs the raw frames to diagnose; candidates are motion blur and video noise reduction in low light, or residual misalignment.

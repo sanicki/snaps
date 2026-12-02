@@ -100,3 +100,11 @@ On an Android phone and an iPhone, with real glossy prints (one with a ceiling l
 - [ ] Review's initial corners sit on the print's edges in these cases: white print on a light table, print with glare across an edge, print with rounded corners, print on a cluttered table.
 - [ ] Move the phone quickly onto a dot: the app says "That frame was blurry…" and captures again once you hold still. Normal careful captures aren't rejected.
 - [ ] Compare the saved PNG with a camera-app photo of the same print at 100% zoom: sharpness, noise and banding in smooth areas (skies, skin).
+
+## Real-scan quality follow-up
+
+- [ ] Rescan the same dark print. In Review, check whether the low-resolution warning appears, and open Debug: note "Capture" (resolution and method) and the lens.
+- [ ] Download raw frames and send the ZIP (it holds the five captures and `capture.json`).
+- [ ] Compare the new result with PhotoScan's: resolution (caption), highlight brightness (shirt, faces), evenness across the print, haze.
+- [ ] Toggle Auto levels off and on: off should look like the previous, duller result; on should be brighter without crushing dark areas.
+- [ ] On Android Chrome, Camera details should show `takePhoto` with the camera's full photo size (e.g. 4000×3000), not the video size.

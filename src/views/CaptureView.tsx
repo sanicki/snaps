@@ -6,6 +6,7 @@ import { drawOverlay } from '../capture/overlay.ts';
 import { getCvClient, type CvLoadState } from '../lib/cv-client.ts';
 import { Icon } from '../ui/Icon.tsx';
 import { ViewTitle } from './ViewTitle.tsx';
+import { DebugExport } from '../ui/DebugExport.tsx';
 
 function describeEngine(state: CvLoadState): string {
   switch (state.status) {
@@ -262,6 +263,7 @@ export function CaptureView({ focusTitle }: { readonly focusTitle: boolean }) {
               {describeEngine(engine)}
             </dd>
           </dl>
+          {frames > 0 && <DebugExport label="Raw frames" />}
         </details>
       </div>
     </section>

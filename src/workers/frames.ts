@@ -58,6 +58,11 @@ export class FrameStore {
     return this.frames.length;
   }
 
+  /** The stored frames, in capture order (read-only). */
+  all(): readonly FrameInput[] {
+    return this.frames;
+  }
+
   undo(): number {
     const frame = this.frames.pop();
     if (frame && !isRawImage(frame)) frame.close();

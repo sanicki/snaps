@@ -5,6 +5,7 @@
  */
 import { distance, type Quad } from './geometry.ts';
 import { labToRgba, rgbaToLab } from './image.ts';
+import { applyLevels, measureLevels } from './levels.ts';
 import type { Scope } from './scope.ts';
 import type { Mat, OpenCV } from './types.ts';
 
@@ -16,6 +17,8 @@ export interface UnwarpOptions {
   /** Clockwise rotation applied after unwarping. */
   readonly rotation: Rotation;
   readonly clahe: boolean;
+  /** Stretch black and white points (measured on this output). */
+  readonly autoLevels?: boolean;
   /** Optional cap on the output's longest edge (e.g. for previews). */
   readonly maxEdge?: number;
 }
@@ -61,6 +64,8 @@ export function unwarp(cv: OpenCV, rgba: Mat, options: UnwarpOptions, s: Scope):
     out = rotated;
   }
 
+  // Levels are measured on the cropped print, after any downscale (same percentiles).
+  if (options.autoLevels) applyLevels(out.data, measureLevels(out.data));
   if (options.clahe) applyClahe(cv, out, s);
   return out;
 }

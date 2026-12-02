@@ -31,6 +31,7 @@ import {
 } from '../cv/protocol.ts';
 import { regionForQuad } from '../cv/roi.ts';
 import { CvError, getCvClient } from '../lib/cv-client.ts';
+import { logBlurryRejected, logFrame, logProcessed, logProcessing, logUndo, startCaptureLog } from '../state/capture-log.ts';
 import { adoptProcessed } from '../state/session.ts';
 import { announce, announceThrottled, cancelThrottled } from '../ui/announcer.ts';
 import {
@@ -445,11 +446,14 @@ export class CaptureController {
         this.lastCaptureAt = performance.now();
         this.dotStability.reset();
         this.set({ capturing: false, stable: false });
+        logBlurryRejected();
         announce('That frame was blurry. Hold still over the dot.');
         return;
       }
       const captured = [...this.state.capturedDots];
       if (first) {
+        const track = this.stream?.getVideoTracks()[0];
+        startCaptureLog(this.state.cameras.find((c) => c.deviceId === this.state.deviceId)?.label ?? track?.label, track?.getSettings());
         this.referenceSharpness = sharpness;
         this.region = this.regionFor(this.state.quad, frame.width, frame.height);
         this.outlineRef = this.state.quad;
@@ -468,6 +472,8 @@ export class CaptureController {
           this.captureOrder.push(index);
         }
       }
+      const dotIndex = first ? undefined : this.captureOrder.at(-1);
+      logFrame({ width: frame.width, height: frame.height, method: frame.method, sharpness, ...(dotIndex === undefined ? {} : { dot: dotIndex }) });
       this.lastCaptureAt = performance.now();
       this.stability.reset();
       this.dotStability.reset();
@@ -523,6 +529,7 @@ export class CaptureController {
   async undo(): Promise<void> {
     if (this.state.framesCaptured === 0 || this.state.capturing || this.state.processing) return;
     const count = await getCvClient().undoFrame();
+    logUndo();
     const captured = [...this.state.capturedDots];
     if (count === 0) {
       await getCvClient().trackStop();
@@ -564,6 +571,7 @@ export class CaptureController {
     this.stopDetection();
     this.set({ processing: { label: 'Processing glare removal', fraction: 0 } });
     announce(`${announcementPrefix}Processing glare removal`);
+    logProcessing(this.region, this.state.workingEdge);
     try {
       const processed = await getCvClient().process({
         workingMaxEdge: this.state.workingEdge,
@@ -575,6 +583,7 @@ export class CaptureController {
         },
       });
       cancelThrottled();
+      logProcessed(processed);
       adoptProcessed(processed, frames);
       this.set({ processing: undefined });
       announce('Glare removal finished. Opening review.');
