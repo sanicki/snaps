@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'preact/hooks';
 import { brand } from './config/brand.ts';
 import { useRoute, type Route } from './router.ts';
 import { LiveRegion } from './ui/LiveRegion.tsx';
+import { Snackbar } from './ui/Snackbar.tsx';
 import { DESTINATIONS, NavBar } from './ui/NavBar.tsx';
 import { ThemeToggle } from './ui/ThemeToggle.tsx';
 import { CaptureView } from './views/CaptureView.tsx';
@@ -41,6 +42,7 @@ export function App() {
         {route === 'review' && <ReviewView focusTitle={focusTitle} />}
         {route === 'gallery' && <GalleryView focusTitle={focusTitle} />}
       </main>
+      <Snackbar />
       <NavBar current={route} />
       <LiveRegion />
     </div>

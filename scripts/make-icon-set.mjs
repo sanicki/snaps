@@ -21,6 +21,13 @@ const ICONS = [
   'check',
   'close',
   'refresh',
+  'rotate_left',
+  'rotate_right',
+  'contrast',
+  'save',
+  'share',
+  'download',
+  'delete',
 ];
 
 const pkgDir = process.argv[2];

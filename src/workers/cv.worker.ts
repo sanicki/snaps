@@ -129,6 +129,30 @@ async function handle(message: WorkerRequest, cvx: OpenCV): Promise<void> {
       return;
     }
 
+    case 'load-result': {
+      dropCached();
+      try {
+        const loaded = withScope((s) => {
+          // Stored at working resolution: load without rescaling.
+          const blended = frameToMat(cvx, message.blended, Number.MAX_SAFE_INTEGER, s);
+          let reference = frameToMat(cvx, message.reference, Number.MAX_SAFE_INTEGER, s);
+          if (reference.cols !== blended.cols || reference.rows !== blended.rows) {
+            const resized = s.track(new cvx.Mat());
+            cvx.resize(reference, resized, new cvx.Size(blended.cols, blended.rows), 0, 0, cvx.INTER_AREA);
+            s.free(reference);
+            reference = resized;
+          }
+          return { blended: s.keep(blended), reference: s.keep(reference) };
+        });
+        cached = loaded;
+        post({ type: 'loaded', id: message.id, width: loaded.blended.cols, height: loaded.blended.rows });
+      } finally {
+        closeFrame(message.blended);
+        closeFrame(message.reference);
+      }
+      return;
+    }
+
     case 'render':
       await render(message, cvx);
       return;

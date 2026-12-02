@@ -51,3 +51,18 @@ On an Android phone (Chrome) and an iPhone (iOS 17+ Safari), using a real glossy
 - [ ] TalkBack / VoiceOver: announcements for photo detected, target guidance, each frame captured and processing are spoken without flooding; the capture button reads "Capture frame N of 5".
 - [ ] Switch Access / Switch Control and a keyboard can capture, undo, finish and toggle Auto-capture.
 - [ ] Leaving the Capture view turns the camera off (the browser's camera indicator goes away).
+
+## Milestone 5: review, gallery and export
+
+- [ ] Review after a real scan: the detected corners sit on the print's edges; drag each with a finger. The magnifier appears above the finger and makes precise placement possible, including at the top edge (the magnifier moves below).
+- [ ] With a keyboard (or Bluetooth keyboard on a phone): each corner moves 1px per arrow key and 10px with Shift; TalkBack and VoiceOver read the corner name and position as it moves.
+- [ ] Rotate left/right and Enhance contrast update the result within about a second on a mid-range phone.
+- [ ] The before/after slider can be dragged, and the glare is visible only on the "Before" side.
+- [ ] Refresh the page on Review: the scan comes back with your edits.
+- [ ] Save to gallery: the snackbar appears; "View" opens the gallery with the new thumbnail first.
+- [ ] Android Chrome and iOS Safari: Share opens the system share sheet with the PNG (try saving to Photos and sending in a messenger). On desktop browsers without file sharing, Share downloads instead.
+- [ ] Download PNG and Download JPEG save files that open correctly; the JPEG is noticeably smaller.
+- [ ] Delete asks first; Undo in the snackbar brings the scan back. The snackbar doesn't vanish while focused (TalkBack/VoiceOver) and can be dismissed.
+- [ ] After the first save, the storage line reports persistent storage on Android Chrome (it may need the site to be installed or bookmarked). On iOS, check the Home Screen note reads clearly.
+- [ ] VoiceOver and TalkBack: the gallery grid reads each scan's date and size; the scan dialog traps focus and Escape / the back gesture closes it, returning to the thumbnail.
+- [ ] 200% zoom and largest text size on Review and Gallery: nothing overlaps or is cut off; the dialog scrolls if needed.

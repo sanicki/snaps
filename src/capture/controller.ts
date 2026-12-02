@@ -18,7 +18,7 @@ import { FrameGrabber, PreviewGrabber, type GrabMethod } from '../camera/grab.ts
 import type { Point, Quad } from '../cv/geometry.ts';
 import type { PipelineStage, StageMessage } from '../cv/protocol.ts';
 import { CvError, getCvClient } from '../lib/cv-client.ts';
-import { setScanResult } from '../state/session.ts';
+import { adoptProcessed } from '../state/session.ts';
 import { announce, announceThrottled, cancelThrottled } from '../ui/announcer.ts';
 import {
   canFinish,
@@ -399,7 +399,7 @@ export class CaptureController {
         },
       });
       cancelThrottled();
-      setScanResult({ processed, frameCount: frames, capturedAt: Date.now() });
+      adoptProcessed(processed, frames);
       this.set({ processing: undefined });
       announce('Glare removal finished. Opening review.');
       this.stop();

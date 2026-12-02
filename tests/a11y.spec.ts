@@ -117,7 +117,7 @@ test.describe('shell', () => {
       await openView(page, view.route, view.title);
       const small = await page.evaluate(() =>
         [...document.querySelectorAll<HTMLElement>('button, a[href], input, [role="slider"]')]
-          .filter((el) => !el.classList.contains('skip-link'))
+          .filter((el) => !el.classList.contains('skip-link') && el.checkVisibility())
           .map((el) => {
             const r = el.getBoundingClientRect();
             return { name: el.textContent.trim() || el.getAttribute('aria-label'), w: r.width, h: r.height };

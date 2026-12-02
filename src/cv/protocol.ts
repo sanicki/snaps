@@ -81,8 +81,20 @@ export interface RenderRequest {
   readonly maxEdge?: number;
 }
 
+/**
+ * Caches a previously processed scan (e.g. restored from IndexedDB) so
+ * Stage 5 can run on it without re-running the pipeline.
+ */
+export interface LoadResultRequest {
+  readonly type: 'load-result';
+  readonly id: number;
+  readonly blended: FrameInput;
+  readonly reference: FrameInput;
+}
+
 export type WorkerRequest =
   | PingRequest
+  | LoadResultRequest
   | DetectRequest
   | AddFrameRequest
   | UndoFrameRequest
@@ -157,6 +169,13 @@ export interface ProcessedResponse {
   readonly durationMs: number;
 }
 
+export interface LoadedResponse {
+  readonly type: 'loaded';
+  readonly id: number;
+  readonly width: number;
+  readonly height: number;
+}
+
 export interface RenderedResponse {
   readonly type: 'rendered';
   readonly id: number;
@@ -189,6 +208,7 @@ export type WorkerResponse =
   | FramesResponse
   | StageMessage
   | ProcessedResponse
+  | LoadedResponse
   | RenderedResponse
   | ErrorResponse;
 

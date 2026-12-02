@@ -1,61 +1,89 @@
-import { useEffect, useState } from 'preact/hooks';
-import { getCvClient } from '../lib/cv-client.ts';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { frameQuad, type Quad } from '../cv/geometry.ts';
+import type { Rotation } from '../cv/protocol.ts';
+import { CvError, getCvClient, type RenderOptions, type RenderedImage } from '../lib/cv-client.ts';
+import { CompareSlider } from '../review/CompareSlider.tsx';
+import { CornerEditor } from '../review/CornerEditor.tsx';
 import { routeHref } from '../router.ts';
-import { setScanResult, useScanResult, type ScanResult } from '../state/session.ts';
+import { discardScan, reloadIntoWorker, restoreDraft, updateEdits, useScanResult, type ScanResult } from '../state/session.ts';
+import { newScanId, requestPersistence, saveScan } from '../storage/gallery.ts';
+import type { Edits } from '../storage/schema.ts';
 import { announce } from '../ui/announcer.ts';
 import { Icon } from '../ui/Icon.tsx';
+import { showSnackbar } from '../ui/snackbar.ts';
 import { ViewTitle } from './ViewTitle.tsx';
 
+const PREVIEW_EDGE = 1200;
+const EDIT_DEBOUNCE_MS = 180;
+
 /** "Frame 3 couldn't be aligned and was left out." */
-function rejectedNote(result: ScanResult): string | undefined {
-  const rejected = result.processed.rejected;
-  if (rejected.length === 0) return undefined;
-  const names = rejected.map((r) => String(r.index + 1));
-  const last = names.pop() ?? '';
+export function rejectedNote(result: ScanResult): string | undefined {
+  const names = result.info.rejected.map((r) => String(r.index + 1));
+  const last = names.pop();
+  if (last === undefined) return undefined;
   const list = names.length === 0 ? `Frame ${last}` : `Frames ${names.join(', ')} and ${last}`;
   return `${list} couldn't be aligned and ${names.length === 0 ? 'was' : 'were'} left out.`;
 }
 
-/** Shows the glare-free result. Corner, rotation and contrast controls come in milestone 5. */
+/** Renders through the worker, reloading the stored draft once if the worker lost the result. */
+async function renderWithRecovery(options: RenderOptions): Promise<RenderedImage> {
+  try {
+    return await getCvClient().render(options);
+  } catch (error) {
+    if (error instanceof CvError && error.code === 'no-result' && (await reloadIntoWorker())) {
+      return getCvClient().render(options);
+    }
+    throw error;
+  }
+}
+
+/** An object URL that is revoked when replaced or unmounted. */
+function useObjectUrl(): [string | undefined, (blob: Blob | undefined) => void] {
+  const [url, setUrl] = useState<string | undefined>();
+  const ref = useRef<string | undefined>(undefined);
+  useEffect(
+    () => () => {
+      if (ref.current) URL.revokeObjectURL(ref.current);
+    },
+    [],
+  );
+  return [
+    url,
+    (blob) => {
+      if (ref.current) URL.revokeObjectURL(ref.current);
+      ref.current = blob ? URL.createObjectURL(blob) : undefined;
+      setUrl(ref.current);
+    },
+  ];
+}
+
 export function ReviewView({ focusTitle }: { readonly focusTitle: boolean }) {
   const result = useScanResult();
-  const [preview, setPreview] = useState<{ url: string; width: number; height: number } | undefined>();
-  const [error, setError] = useState<string | undefined>();
+  const [restoring, setRestoring] = useState(result === undefined);
 
   useEffect(() => {
-    if (!result) return;
-    let url: string | undefined;
+    if (result) return;
     let cancelled = false;
-    getCvClient()
-      .render({
-        source: 'result',
-        corners: result.processed.corners,
-        rotation: 0,
-        clahe: false,
-        format: 'image/jpeg',
-        quality: 0.9,
-        maxEdge: 1600,
-      })
-      .then((image) => {
-        if (cancelled) return;
-        url = URL.createObjectURL(image.blob);
-        setPreview({ url, width: image.width, height: image.height });
-      })
-      .catch((e: unknown) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+    restoreDraft()
+      .catch(() => undefined)
+      .finally(() => {
+        if (!cancelled) setRestoring(false);
       });
     return () => {
       cancelled = true;
-      if (url) URL.revokeObjectURL(url);
     };
   }, [result]);
 
-  if (!result) {
-    return (
-      <section class="view" aria-labelledby="review-title">
-        <div id="review-title">
-          <ViewTitle focusOnMount={focusTitle}>Review and adjust</ViewTitle>
-        </div>
+  return (
+    <section class="view view--review" aria-labelledby="review-title">
+      <div id="review-title">
+        <ViewTitle focusOnMount={focusTitle}>Review and adjust</ViewTitle>
+      </div>
+      {result ? (
+        <ReviewEditor key={result.info.durationMs + result.info.width} result={result} />
+      ) : restoring ? (
+        <p class="body-medium on-surface-variant">Restoring your scan…</p>
+      ) : (
         <div class="card card-outlined empty-state">
           <div class="empty-state__icon">
             <Icon name="cropRotate" />
@@ -70,59 +98,226 @@ export function ReviewView({ focusTitle }: { readonly focusTitle: boolean }) {
             Start a capture
           </a>
         </div>
-      </section>
-    );
-  }
+      )}
+    </section>
+  );
+}
+
+function ReviewEditor({ result }: { readonly result: ScanResult }) {
+  const { info } = result;
+  const [edits, setEdits] = useState<Edits>(result.initialEdits);
+  const [editUrl, setEditBlob] = useObjectUrl();
+  const [beforeUrl, setBeforeBlob] = useObjectUrl();
+  const [afterUrl, setAfterBlob] = useObjectUrl();
+  const [previewSize, setPreviewSize] = useState<{ width: number; height: number } | undefined>();
+  const [updating, setUpdating] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | undefined>();
+  const generation = useRef(0);
+
+  // The full frame for the corner editor, once per scan.
+  useEffect(() => {
+    let cancelled = false;
+    renderWithRecovery({
+      source: 'result',
+      corners: frameQuad(info.width, info.height),
+      rotation: 0,
+      clahe: false,
+      format: 'image/jpeg',
+      quality: 0.85,
+      maxEdge: PREVIEW_EDGE,
+    })
+      .then((image) => {
+        if (!cancelled) setEditBlob(image.blob);
+      })
+      .catch((e: unknown) => {
+        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [info]);
+
+  // Stage 5 (and CLAHE) re-runs on the cached blend whenever the edits change.
+  useEffect(() => {
+    const id = ++generation.current;
+    setUpdating(true);
+    const timer = setTimeout(() => {
+      const common = { corners: edits.corners, rotation: edits.rotation, format: 'image/jpeg' as const, quality: 0.85, maxEdge: PREVIEW_EDGE };
+      (async () => {
+        const after = await renderWithRecovery({ ...common, source: 'result', clahe: edits.clahe });
+        const before = await renderWithRecovery({ ...common, source: 'reference', clahe: false });
+        if (id !== generation.current) return;
+        setAfterBlob(after.blob);
+        setBeforeBlob(before.blob);
+        setPreviewSize({ width: after.width, height: after.height });
+        setUpdating(false);
+      })().catch((e: unknown) => {
+        if (id === generation.current) {
+          setError(e instanceof Error ? e.message : String(e));
+          setUpdating(false);
+        }
+      });
+    }, EDIT_DEBOUNCE_MS);
+    updateEdits(edits);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [edits]);
+
+  const rotate = (by: 90 | -90): void => {
+    const rotation = (((edits.rotation + by) % 360) + 360) % 360 as Rotation;
+    setEdits({ ...edits, rotation });
+    announce(`Rotated to ${String(rotation)} degrees`);
+  };
+
+  const save = async (): Promise<void> => {
+    if (saving) return;
+    setSaving(true);
+    announce('Saving to gallery');
+    try {
+      const base = { source: 'result' as const, corners: edits.corners, rotation: edits.rotation, clahe: edits.clahe };
+      const full = await renderWithRecovery({ ...base, format: 'image/png' });
+      const thumb = await renderWithRecovery({ ...base, format: 'image/jpeg', quality: 0.8, maxEdge: 360 });
+      const id = newScanId();
+      await saveScan({
+        meta: {
+          id,
+          createdAt: Date.now(),
+          width: full.width,
+          height: full.height,
+          frameCount: info.accepted.length,
+          bytes: full.blob.size,
+          type: 'image/png',
+          thumbnail: thumb.blob,
+        },
+        image: full.blob,
+      });
+      void requestPersistence();
+      showSnackbar('Saved to gallery', {
+        label: 'View',
+        run: () => {
+          location.hash = routeHref('gallery');
+        },
+      });
+    } catch (e) {
+      const message = `Saving failed: ${e instanceof Error ? e.message : String(e)}`;
+      setError(message);
+      announce(message);
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const note = rejectedNote(result);
-  const { processed } = result;
   return (
-    <section class="view" aria-labelledby="review-title">
-      <div id="review-title">
-        <ViewTitle focusOnMount={focusTitle}>Review and adjust</ViewTitle>
-      </div>
+    <>
       {note && (
         <p class="card card-filled body-medium" data-testid="rejected-note">
           {note}
         </p>
       )}
-      {!processed.cornersDetected && (
+      {!info.cornersDetected && (
         <p class="card card-filled body-medium">
-          The photo's edges weren't found automatically, so the whole frame is shown.
+          The photo's edges weren't found automatically. Drag the corners onto them.
         </p>
       )}
-      <figure class="review-result">
-        {preview ? (
-          <img
-            src={preview.url}
-            width={preview.width}
-            height={preview.height}
-            alt="Glare-free scan of your photo"
-            data-testid="review-result"
-          />
-        ) : (
-          <p class="body-medium on-surface-variant">{error ?? 'Preparing preview…'}</p>
-        )}
-        <figcaption class="body-small on-surface-variant">
-          Blended from {String(processed.accepted.length)} of {String(result.frameCount)} frames at{' '}
-          {String(processed.width)}×{String(processed.height)} in {(processed.durationMs / 1000).toFixed(1)} s.
-        </figcaption>
-      </figure>
+      {error && (
+        <p class="card card-filled body-medium" role="alert">
+          {error}
+        </p>
+      )}
+
+      <div class="review-layout">
+        <section class="review-panel" aria-labelledby="corners-title">
+          <h2 id="corners-title" class="title-medium">
+            Corners
+          </h2>
+          {editUrl ? (
+            <CornerEditor
+              imageUrl={editUrl}
+              width={info.width}
+              height={info.height}
+              corners={edits.corners}
+              onChange={(corners: Quad) => {
+                setEdits((e) => ({ ...e, corners }));
+              }}
+            />
+          ) : (
+            <p class="body-medium on-surface-variant">Preparing…</p>
+          )}
+        </section>
+
+        <section class="review-panel" aria-labelledby="compare-title" aria-busy={updating}>
+          <h2 id="compare-title" class="title-medium">
+            Result
+          </h2>
+          {beforeUrl && afterUrl && previewSize ? (
+            <CompareSlider beforeUrl={beforeUrl} afterUrl={afterUrl} width={previewSize.width} height={previewSize.height} />
+          ) : (
+            <p class="body-medium on-surface-variant">Preparing preview…</p>
+          )}
+          <p class="body-small on-surface-variant">
+            Blended from {String(info.accepted.length)} of {String(info.frameCount)} frames at {String(info.width)}×
+            {String(info.height)}
+            {updating ? ' · Updating…' : ''}
+          </p>
+        </section>
+      </div>
+
+      <div class="review-toolbar" role="group" aria-label="Adjust and save">
+        <button type="button" class="btn btn-tonal state-layer" onClick={() => {
+          rotate(-90);
+        }}>
+          <Icon name="rotateLeft" />
+          Rotate left
+        </button>
+        <button type="button" class="btn btn-tonal state-layer" onClick={() => {
+          rotate(90);
+        }}>
+          <Icon name="rotateRight" />
+          Rotate right
+        </button>
+        <button
+          type="button"
+          role="switch"
+          class="switch state-layer"
+          aria-checked={edits.clahe}
+          onClick={() => {
+            setEdits({ ...edits, clahe: !edits.clahe });
+            announce(edits.clahe ? 'Contrast enhancement off' : 'Contrast enhancement on');
+          }}
+        >
+          <span class="switch__track" aria-hidden="true">
+            <span class="switch__thumb" />
+          </span>
+          <span class="label-large">Enhance contrast</span>
+        </button>
+      </div>
       <div class="review-actions">
         <button
           type="button"
           class="btn btn-outlined state-layer"
           onClick={() => {
-            void getCvClient().reset();
-            setScanResult(undefined);
-            announce('Scan discarded');
+            void discardScan().then(() => {
+              announce('Scan discarded');
+            });
             location.hash = routeHref('capture');
           }}
         >
           <Icon name="refresh" />
           Retake
         </button>
+        <button
+          type="button"
+          class="btn btn-filled state-layer"
+          aria-disabled={saving}
+          onClick={() => void save()}
+        >
+          <Icon name="save" />
+          {saving ? 'Saving…' : 'Save to gallery'}
+        </button>
       </div>
-    </section>
+    </>
   );
 }
