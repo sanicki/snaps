@@ -16,7 +16,8 @@ npm run typecheck
 npm test               # unit tests (Vitest)
 BASE_PATH=/snaps/ npm run build
 npm run check:precache # confirm OpenCV is in the service worker precache
-npm run test:e2e       # Playwright against `vite preview`; uses BASE_PATH (default /snaps/)
+npm run test:e2e       # all Playwright tests against `vite preview`; uses BASE_PATH (default /snaps/)
+npm run test:a11y      # axe (WCAG 2.2 AA) on every view, light/dark, reduced motion
 ```
 
 The e2e tests serve the existing `dist/`, so build with the same `BASE_PATH` first.
@@ -29,7 +30,7 @@ The e2e tests serve the existing `dist/`, so build with the same `BASE_PATH` fir
 
 ## Branding
 
-The name, description, seed color and icon paths live in `src/config/brand.ts`. The manifest and page title are generated from it. Run `npm run icons` after changing the seed color.
+The name, description, seed color and icon paths live in `src/config/brand.ts`. The manifest and page title are generated from it. The Material Design 3 color tokens are generated from the seed at build time (`src/theme/palette.ts`). Run `npm run icons` after changing the seed color to regenerate the app icons.
 
 ## License
 

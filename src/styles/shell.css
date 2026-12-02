@@ -1,0 +1,138 @@
+/*
+ * App shell: top app bar, main content and navigation. Compact windows get a
+ * bottom navigation bar; expanded windows (840dp+) get a navigation rail.
+ */
+.app {
+  display: grid;
+  grid-template-areas:
+    'header'
+    'main'
+    'nav';
+  grid-template-rows: auto 1fr auto;
+  min-height: 100dvh;
+}
+
+.top-app-bar {
+  grid-area: header;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 64px;
+  padding: var(--space-1) var(--space-0-5) var(--space-1) var(--space-2);
+  padding-top: max(var(--space-1), env(safe-area-inset-top));
+  background: var(--md-sys-color-surface);
+  color: var(--md-sys-color-on-surface);
+}
+
+.top-app-bar__title {
+  flex: 1;
+  font: var(--md-sys-typescale-title-large);
+  letter-spacing: var(--md-sys-typescale-title-large-tracking);
+}
+
+.app-main {
+  grid-area: main;
+  min-width: 0;
+  padding: var(--space-2);
+}
+
+.app-main:focus {
+  outline: none;
+}
+
+.view {
+  display: grid;
+  gap: var(--space-3);
+  max-width: 960px;
+  margin-inline: auto;
+}
+
+/* The title only receives programmatic focus after navigation (so screen
+   readers announce the view); it isn't a control, so no focus ring. */
+.view__title:focus {
+  outline: none;
+}
+
+/* ---- Navigation bar (compact) ---- */
+.nav {
+  grid-area: nav;
+  background: var(--md-sys-color-surface-container);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.nav__list {
+  display: flex;
+  justify-content: space-around;
+  margin: 0;
+  padding: var(--space-1-5) 0 var(--space-2);
+  list-style: none;
+}
+
+.nav__item {
+  flex: 1;
+  display: flex;
+  justify-content: center;
+}
+
+.nav__link {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-0-5);
+  min-width: var(--touch-target);
+  min-height: var(--touch-target);
+  padding: 0 var(--space-1);
+  color: var(--md-sys-color-on-surface-variant);
+  text-decoration: none;
+  font: var(--md-sys-typescale-label-medium);
+  letter-spacing: var(--md-sys-typescale-label-medium-tracking);
+  border-radius: var(--md-sys-shape-corner-small);
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* The active indicator pill carries the state layer. */
+.nav__indicator {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 32px;
+  border-radius: var(--md-sys-shape-corner-full);
+  transition: background-color var(--md-sys-motion-duration-short4) var(--md-sys-motion-easing-standard);
+}
+
+.nav__link[aria-current='page'] {
+  color: var(--md-sys-color-on-surface);
+}
+
+.nav__link[aria-current='page'] .nav__indicator {
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+}
+
+/* ---- Navigation rail (expanded) ---- */
+@media (min-width: 840px) {
+  .app {
+    grid-template-areas:
+      'nav header'
+      'nav main';
+    grid-template-columns: 96px 1fr;
+    grid-template-rows: auto 1fr;
+  }
+
+  .nav {
+    padding-bottom: 0;
+    background: var(--md-sys-color-surface);
+  }
+
+  .nav__list {
+    position: sticky;
+    top: 0;
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: var(--space-1-5);
+    padding: 88px 0 var(--space-2);
+  }
+
+  .app-main {
+    padding: var(--space-3);
+  }
+}

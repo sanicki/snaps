@@ -5,6 +5,7 @@ import preact from '@preact/preset-vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import { brand } from './src/config/brand.ts';
 import { normalizeBasePath } from './src/config/base-path.ts';
+import { themeCss } from './src/theme/palette.ts';
 
 const base = normalizeBasePath(process.env.BASE_PATH);
 
@@ -32,6 +33,17 @@ function brandHtml(): Plugin {
   };
 }
 
+/** Serves the MD3 color tokens generated from the brand seed as a CSS module. */
+function themeTokens(): Plugin {
+  const id = 'virtual:theme-tokens.css';
+  const resolved = `\0${id}`;
+  return {
+    name: 'snaps-theme-tokens',
+    resolveId: (source) => (source === id ? resolved : undefined),
+    load: (loadId) => (loadId === resolved ? themeCss(brand.seedColor) : undefined),
+  };
+}
+
 export default defineConfig({
   base,
   define: {
@@ -48,6 +60,7 @@ export default defineConfig({
   plugins: [
     preact(),
     brandHtml(),
+    themeTokens(),
     VitePWA({
       strategies: 'generateSW',
       registerType: 'autoUpdate',
