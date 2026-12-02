@@ -120,6 +120,12 @@ export class CvClient {
     return r.type === 'processed' ? r : unexpected(r);
   }
 
+  /** Re-caches a stored scan in the worker. Bitmaps are transferred. */
+  async loadResult(blended: FrameInput, reference: FrameInput): Promise<{ width: number; height: number }> {
+    const r = await this.call({ type: 'load-result', blended, reference }, [...transferOf(blended), ...transferOf(reference)]);
+    return r.type === 'loaded' ? { width: r.width, height: r.height } : unexpected(r);
+  }
+
   async render(options: RenderOptions): Promise<RenderedImage> {
     const r = await this.call({ type: 'render', ...options });
     if (r.type !== 'rendered') return unexpected(r);

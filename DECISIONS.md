@@ -64,3 +64,19 @@ Judgment calls made during implementation. Architecture-level changes are asked 
 - **Fake-camera fixture**: `scripts/make-fixture.mjs` renders a 10 s, 480×360, 10 fps `.y4m` (≈ 26 MB, gitignored) in under a second, from Playwright's global setup. The print holds straight on, then at each target position, with a light reflection fixed in the frame, so auto-capture completes a whole scan with glare that moves. The capture tests run in a separate `camera` project (Pixel 7 emulation, fake-media flags).
 - **Review in this milestone** shows a preview of the result (Stage 5 with detected corners, capped at 1600px), notes any rejected frames, and offers Retake. Corner handles, rotation, contrast, comparison and saving are milestone 5.
 - **Navigation bar is sticky** on compact widths so it stays reachable when a view is taller than the screen.
+
+## Milestone 5: review, gallery and export
+
+- **Review draft in IndexedDB.** After processing, the blended image and frame 1 (PNG, working resolution) plus scan info and the user's edits are saved as a single draft. A refresh on Review restores it through a new `load-result` worker message, so Stage 5 keeps working without re-running the pipeline. It also lets the a11y tests seed Review directly, as the spec asks. Edits are saved as they change; Retake deletes the draft. If the worker lost its copy (e.g. Capture was opened in between), Review reloads the draft into the worker and retries once.
+- **Corner handles use `role="slider"`.** ARIA has no 2-D control; a slider makes screen readers pass arrow keys through (focus mode). `aria-valuenow` is the x position and `aria-valuetext` gives both coordinates ("250, 200 pixels (25% across, 25% down)"), which screen readers read on every move, so no extra live-region announcements. Arrow keys move 1 working-resolution pixel (the output scale), Shift+arrow 10. Moves that would fold the outline are refused; corners are clamped to the image.
+- **Loupe** (120px, 3× the displayed scale, crosshair) shows while dragging and for ~1 s after a keyboard nudge, placed above the corner (below near the top edge) so a finger doesn't cover it. Pointer drags focus the handle without the keyboard focus ring.
+- **Corner editing happens on the full, uncropped blend** (rendered once at 1200px). Rotation and contrast apply only to the output.
+- **Before/after** compares frame 1 and the result unwarped with the same corners and rotation; CLAHE applies to the result only. The divider is an ARIA slider: arrows ±5%, Page Up/Down ±20%, Home/End; dragging or tapping the image also moves it.
+- **Previews re-run only Stage 5** (debounced 180 ms, max 1200px JPEG), with stale responses dropped. Saving renders the full-resolution PNG plus a 360px JPEG thumbnail.
+- **Gallery storage:** two IndexedDB databases via idb-keyval (one object store each): metadata + thumbnail (read in bulk for the grid) and full images (read when a scan is opened). The image is written first so metadata never points at a missing image.
+- **Stored format is PNG (lossless).** JPEG export (quality 0.92) is re-encoded on the main thread from the PNG, onto white.
+- **Share** uses `navigator.share` with a PNG file when `navigator.canShare({ files })` allows it, and otherwise downloads (and says so). A cancelled share does nothing.
+- **Delete** asks in a modal dialog. After deleting, a snackbar offers Undo, which writes the scan back. Snackbars with an action stay at least 10 s and don't dismiss while focused or hovered (WCAG 2.2.1).
+- **Dialogs** use the native `<dialog>` element (focus trap, Escape, focus returns to the opener).
+- **`navigator.storage.persist()`** is requested after every save until it's granted (cheap once granted). The gallery shows usage, quota and whether storage is persistent, plus the iOS note.
+- **Download file names** come from the brand short name and the scan's date (`snaps-20261202-143005.png`).

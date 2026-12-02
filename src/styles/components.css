@@ -169,3 +169,86 @@
 .empty-state p {
   max-width: 36ch;
 }
+
+.btn-danger {
+  background: var(--md-sys-color-error);
+  color: var(--md-sys-color-on-error);
+}
+
+.btn-outlined-danger {
+  color: var(--md-sys-color-error);
+}
+
+/* ---- Dialogs (MD3) ---- */
+.dialog {
+  width: min(560px, calc(100vw - 2 * var(--space-3)));
+  max-height: calc(100dvh - 2 * var(--space-3));
+  padding: 0;
+  border: 0;
+  border-radius: var(--md-sys-shape-corner-extra-large);
+  background: var(--md-sys-color-surface-container-high);
+  color: var(--md-sys-color-on-surface);
+  box-shadow: var(--md-sys-elevation-level3);
+}
+
+.dialog::backdrop {
+  background: rgb(0 0 0 / 0.4);
+}
+
+.dialog__content {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+}
+
+.dialog__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-1);
+}
+
+.dialog__actions--wrap {
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.dialog--scan {
+  width: min(760px, calc(100vw - 2 * var(--space-2)));
+}
+
+/* ---- Snackbar (MD3) ---- */
+.snackbar {
+  position: fixed;
+  z-index: 20;
+  left: 50%;
+  bottom: calc(96px + env(safe-area-inset-bottom));
+  display: flex;
+  align-items: center;
+  gap: var(--space-0-5);
+  width: min(560px, calc(100vw - 2 * var(--space-2)));
+  min-height: 48px;
+  padding: var(--space-0-5) var(--space-0-5) var(--space-0-5) var(--space-2);
+  border-radius: var(--md-sys-shape-corner-extra-small);
+  background: var(--md-sys-color-inverse-surface);
+  color: var(--md-sys-color-inverse-on-surface);
+  box-shadow: var(--md-sys-elevation-level3);
+  transform: translateX(-50%);
+}
+
+.snackbar__text {
+  flex: 1;
+}
+
+.snackbar__action {
+  color: var(--md-sys-color-inverse-primary);
+}
+
+.snackbar__close {
+  color: var(--md-sys-color-inverse-on-surface);
+}
+
+@media (min-width: 840px) {
+  .snackbar {
+    bottom: var(--space-3);
+  }
+}

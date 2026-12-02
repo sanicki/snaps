@@ -21,14 +21,14 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
-      testIgnore: /capture\.spec\.ts/,
+      testIgnore: /(capture|keyboard)\.spec\.ts/,
       use: { ...devices['Desktop Chrome'] },
     },
     {
       // Chrome's fake camera plays tests/fixtures/print.y4m (made by
       // scripts/make-fixture.mjs) and auto-grants camera permission.
       name: 'camera',
-      testMatch: /capture\.spec\.ts/,
+      testMatch: /(capture|keyboard)\.spec\.ts/,
       use: {
         ...devices['Pixel 7'],
         permissions: ['camera'],
