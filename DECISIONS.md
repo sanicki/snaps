@@ -80,3 +80,11 @@ Judgment calls made during implementation. Architecture-level changes are asked 
 - **Dialogs** use the native `<dialog>` element (focus trap, Escape, focus returns to the opener).
 - **`navigator.storage.persist()`** is requested after every save until it's granted (cheap once granted). The gallery shows usage, quota and whether storage is persistent, plus the iOS note.
 - **Download file names** come from the brand short name and the scan's date (`snaps-20261202-143005.png`).
+
+## Milestone 6: final pass
+
+- **Working-resolution setting.** The spec makes the working resolution configurable up to 3000 px; until now that was only reachable through the protocol. Capture now has a "Detail" select: Standard (2400 px, default) or High (3000 px, with a note that it uses more memory). Remembered per device.
+- **`npm run test:a11y` covers every accessibility test.** Tests are tagged `@a11y` and the script runs `playwright test --grep @a11y` across both projects. Previously it only ran `tests/a11y.spec.ts`, missing the seeded Review/Gallery and live-camera axe checks. Added a 320 CSS px reflow check (WCAG 1.4.10) for every view, the scan dialog and seeded Review/Gallery.
+- **`npm audit` advisories left in place.** Four moderate advisories, all in build-time tooling (`minimatch` via `workbox-build`). Nothing ships to users, and the suggested fix downgrades `vite-plugin-pwa` across a breaking change. Documented in the README.
+- **Performance numbers are desktop-only.** Chromium's CPU throttling slows the page but not web workers (a 4× throttle left the pipeline time unchanged), so it can't approximate a phone. The README reports desktop measurements and the phone check stays in `TESTING.md`.
+- **Third-party notices** now list exact versions.

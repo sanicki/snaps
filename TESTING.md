@@ -66,3 +66,14 @@ On an Android phone (Chrome) and an iPhone (iOS 17+ Safari), using a real glossy
 - [ ] After the first save, the storage line reports persistent storage on Android Chrome (it may need the site to be installed or bookmarked). On iOS, check the Home Screen note reads clearly.
 - [ ] VoiceOver and TalkBack: the gallery grid reads each scan's date and size; the scan dialog traps focus and Escape / the back gesture closes it, returning to the thumbnail.
 - [ ] 200% zoom and largest text size on Review and Gallery: nothing overlaps or is cut off; the dialog scrolls if needed.
+
+## Milestone 6: final pass
+
+Performance targets (from the spec) can only be confirmed on a phone. Use a mid-range Android phone (e.g. 2–3 years old, 4–6 GB RAM) with Chrome and remote debugging:
+
+- [ ] Camera details shows Detection ≥ 8 fps while pointing at a print.
+- [ ] A 5-frame scan at Standard detail logs `processed 5/5 frames at 2400x… in N ms` with N ≤ ~10 000. Desktop Chromium reference: 2.9–3.7 s.
+- [ ] Repeat at High detail (3000 px): it completes without the tab reloading; note the time and peak heap.
+- [ ] iPhone (iOS 17+): the same scan completes; note the time.
+- [ ] The deployed site loads under `https://<user>.github.io/<repo>/`, shows download progress for the image engine on first load (about 3.5 MiB), then works offline.
+- [ ] A full pass of the earlier milestones' screen-reader, switch-access and 200% zoom checks on the final build.

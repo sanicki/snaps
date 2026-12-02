@@ -1,8 +1,65 @@
 # Snaps
 
-An open-source Progressive Web App that removes glare from photographed prints by capturing several frames from different angles, aligning them, and blending them. It runs entirely in the browser and deploys to GitHub Pages.
+An open-source Progressive Web App that scans printed photos without glare. It captures several frames from slightly different angles, aligns them, and blends them so the shifting reflections drop out. Everything runs in the browser: nothing is uploaded, it deploys as static files to GitHub Pages, and it works offline after the first visit.
 
-Status: in development. See `SPEC.md` for the plan.
+"Snaps" is a placeholder name; see [Branding](#branding).
+
+## How it works
+
+1. **Capture.** Hold the phone straight over the print for frame 1, then tilt toward four targets, one frame each. A light's reflection moves across the print as the phone tilts. Auto-capture fires when the outline has held still and the reticle is on target; the capture button always works too.
+2. **Process.** Each frame is aligned to frame 1, warped into its coordinates, exposure-matched, and folded into a per-pixel low percentile. Glare only adds light and moves between frames, so it never wins the vote.
+3. **Review.** Adjust the four corners, rotate, optionally enhance contrast, and compare with the original. Only the final unwarp re-runs on each change.
+4. **Gallery.** Saved scans stay on the device (IndexedDB) and can be shared or downloaded as PNG or JPEG.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph main["Main thread (Preact)"]
+    Capture[Capture view<br/>CaptureController] -->|preview ImageBitmaps,<br/>full frames| Client[CvClient]
+    Review[Review view] -->|render requests| Client
+    Gallery[Gallery view] --> IDB[(IndexedDB)]
+    Review --> IDB
+  end
+  subgraph worker["Worker"]
+    Router[cv.worker.ts<br/>message router] --> CV[src/cv<br/>pure CV functions]
+    Router --> Frames[FrameStore<br/>ImageBitmaps]
+    Router --> Cache[cached blend +<br/>frame 1]
+  end
+  Client <-->|typed protocol<br/>src/cv/protocol.ts| Router
+```
+
+| Path | What it holds |
+|---|---|
+| `src/config/brand.ts` | Name, short name, description, seed color and icon paths. The manifest, `<title>` and color tokens are generated from it. |
+| `src/theme/` | MD3 color tokens generated from the seed (CIELAB tone palettes), theme mode (System / Light / Dark). |
+| `src/styles/` | Design tokens (type scale, spacing, shape, elevation, state layers, motion) and component styles. |
+| `src/views/`, `src/ui/`, `src/review/` | Preact views and components. Hash routes (`#/capture`, `#/review`, `#/gallery`) so refreshes never hit a Pages 404. |
+| `src/camera/`, `src/capture/` | getUserMedia and lens choice, frame grabbing, the detection loop, corner smoothing, guidance and auto-capture. |
+| `src/cv/` | The CV pipeline as pure functions that take the `cv` object and Mats, so Vitest can test them in Node. Includes the scope helper and the worker protocol. |
+| `src/workers/` | The OpenCV worker: loads OpenCV.js with progress, stores frames, caches the result, encodes images. |
+| `src/storage/` | IndexedDB schema, the gallery store and the Review draft. |
+| `scripts/` | Icon, icon-set and fake-camera fixture generators; the precache check. |
+| `tests/` | Playwright e2e and accessibility tests. Unit tests sit next to the code (`*.test.ts`). |
+
+### Threads and memory
+
+- **OpenCV only runs in the worker.** The ~10 MB OpenCV.js bundle is fetched with a streaming reader (for real download progress) and evaluated once. The worker waits for the WASM runtime before handling queued messages, and handles requests strictly in order. The main bundle contains no CV code.
+- **Every OpenCV object goes through `withScope`** (`src/cv/scope.ts`), which deletes everything it tracked in a `finally` block and keeps a live-object counter for the leak tests.
+- **One frame at a time.** Captured frames are kept as `ImageBitmap`s (outside the WASM heap) and drawn at working resolution only when processed: load → align → warp → normalize → accumulate → delete. The per-pixel percentile uses a streaming accumulator over typed arrays that keeps only the two lowest candidates, never the whole aligned stack.
+- Working resolution defaults to 2400 px on the long edge (the "Detail" setting offers 3000 px). Peak WASM heap is logged per run (`[cv] processed … peak WASM heap N MiB`).
+
+### The CV pipeline (`src/cv/`)
+
+| Stage | File | Summary |
+|---|---|---|
+| 1. Live detection | `detect.ts` | Gray → blur → Canny (median-based thresholds) → dilate → contours → `approxPolyDP`. Largest convex quad ≥ 20% of the frame, ordered TL/TR/BR/BL, normalized, with a confidence score. |
+| 2. Luminance normalization | `normalize.ts` | L-channel (Lab) histogram matching to frame 1, excluding pixels > 240 in either frame. Runs after warping so both histograms cover the same part of the print. |
+| 3. Alignment | `align.ts` | ORB (3000) on ~1000 px gray with glare masked out, Hamming kNN + ratio test (0.75), RANSAC homography (3 px) refit on tight inliers, scaled to working resolution. Rejects < 40 inliers or implausible homographies. |
+| 4. Glare removal | `warp.ts`, `blend.ts` | `warpPerspective` with a warped validity mask, then the 25th percentile of valid frames per pixel by luminance, copying RGB whole from the chosen frame. |
+| 5. Unwarp | `unwarp.ts` | Perspective unwarp sized from average opposing edges, 90° rotation, optional CLAHE on L. Encoded in the worker with `OffscreenCanvas.convertToBlob`, or on the main thread if that isn't available. |
+
+`pipeline.ts` runs stages 2–4 and reports progress. Design decisions and their reasons are recorded in [`DECISIONS.md`](DECISIONS.md).
 
 ## Local development
 
@@ -10,28 +67,76 @@ Requires Node 22.
 
 ```sh
 npm install
-npm run dev            # dev server at http://localhost:5173/
+npm run dev              # http://localhost:5173/ (the camera needs localhost or HTTPS)
 npm run lint
 npm run typecheck
-npm test               # unit tests (Vitest)
+npm test                 # unit tests (Vitest, Node): CV accuracy and memory, logic helpers
 BASE_PATH=/snaps/ npm run build
-npm run check:precache # confirm OpenCV is in the service worker precache
-npm run test:e2e       # all Playwright tests against `vite preview`; uses BASE_PATH (default /snaps/)
-npm run test:a11y      # axe (WCAG 2.2 AA) on every view, light/dark, reduced motion
+npm run check:precache   # fails if OpenCV is missing from the service worker precache
+npm run test:e2e         # all Playwright tests against `vite preview` (BASE_PATH defaults to /snaps/)
+npm run test:a11y        # just the @a11y tests: axe (WCAG 2.2 AA), touch targets, reflow
 ```
 
-The e2e tests serve the existing `dist/`, so build with the same `BASE_PATH` first. The capture tests use Chrome's fake camera with a generated video (`npm run fixture`, also run automatically by the Playwright global setup).
+The e2e tests serve the existing `dist/`, so build with the same `BASE_PATH` first.
+
+Playwright has two projects:
+- **chromium**: views, themes, Review and Gallery, seeded through IndexedDB (`tests/seed.ts`), so they don't need the camera or the pipeline.
+- **camera**: Pixel 7 emulation with Chrome's fake camera playing `tests/fixtures/print.y4m`. Covers a fully auto-captured scan, a manual scan, and the keyboard-only test. The video is generated by `scripts/make-fixture.mjs` (about 26 MB, gitignored, under a second to build) and created automatically by the Playwright global setup.
+
+Other scripts: `npm run icons` regenerates the app icons from the seed color, `npm run fixture` rebuilds the fake-camera video, and `node scripts/make-icon-set.mjs <dir>` regenerates the Material Symbols subset (see the script's header).
+
+Manual device checks that automation can't cover (cameras, screen readers, zoom, performance on phones) are listed per milestone in [`TESTING.md`](TESTING.md).
 
 ## Deployment
 
-`.github/workflows/deploy.yml` lints, type-checks, tests and builds on every push and pull request, and deploys `main` to GitHub Pages. The base path comes from `actions/configure-pages`, so project sites (`/<repo>/`) and `<user>.github.io` repos (`/`) both work.
+`.github/workflows/deploy.yml` runs on pushes to `main` and on pull requests: `npm ci`, lint, typecheck, unit tests, the production build, the precache check, then all Playwright tests (Playwright browsers are cached). On `main` it also deploys `dist/` with `actions/upload-pages-artifact` and `actions/deploy-pages`.
+
+The base path comes from `actions/configure-pages`, so both project sites (`/<repo>/`) and `<user>.github.io` repositories (`/`) work. The manifest's `start_url` and `scope`, the service worker scope, the worker URL and font URLs all resolve under it.
 
 **One-time setup:** in the repository's **Settings > Pages > Source**, choose **GitHub Actions**.
 
+GitHub Pages can't send COOP/COEP headers, so the app uses the single-threaded OpenCV build and nothing that needs `SharedArrayBuffer`.
+
 ## Branding
 
-The name, description, seed color and icon paths live in `src/config/brand.ts`. The manifest and page title are generated from it. The Material Design 3 color tokens are generated from the seed at build time (`src/theme/palette.ts`). Run `npm run icons` after changing the seed color to regenerate the app icons.
+The name, short name, description, seed color and icon paths live in `src/config/brand.ts`. The web manifest, page titles, download file names and Material Design 3 color tokens are generated from it. After changing the seed color, run `npm run icons` to regenerate the app icons.
+
+## Bundle sizes
+
+Production build with `BASE_PATH=/snaps/`. Gzip is what GitHub Pages serves.
+
+| File | Size | Gzip |
+|---|---:|---:|
+| `assets/opencv-*.js` (OpenCV.js 4.12, WASM embedded) | 10.37 MiB | 3.36 MiB |
+| `assets/index-*.js` (app, Preact) | 75.0 KiB | 25.9 KiB |
+| `assets/index-*.css` | 26.1 KiB | 5.1 KiB |
+| `assets/cv.worker-*.js` (worker and CV code) | 17.2 KiB | 6.9 KiB |
+| `assets/roboto-latin-wght-normal-*.woff2` | 42.1 KiB | (already compressed) |
+| `workbox-*.js` + `sw.js` (service worker) | 16.4 KiB | 6.0 KiB |
+| `assets/workbox-window*.js` | 5.5 KiB | 2.2 KiB |
+| `index.html` + `manifest.webmanifest` | 1.3 KiB | 0.7 KiB |
+
+The first visit downloads about 3.5 MiB compressed, nearly all of it OpenCV. The service worker precaches 13 files (10.6 MiB uncompressed), so later visits work offline.
+
+## Performance
+
+Measured in desktop Chromium on the development machine: live detection ran at about 80 fps, and a 5-frame scan at 2400×1800 processed in 2.9–3.7 s with a peak WASM heap of 128 MiB (the heap never grew past its initial size). The targets are ≥ 8 fps detection and about 10 s per scan **on a mid-range phone**, which hasn't been measured yet: Chromium's CPU throttling doesn't slow web workers, so it can't simulate a phone here. The phone checks are in `TESTING.md`.
+
+## Known limitations
+
+- **Flat prints only.** Alignment uses one homography per frame, so curled or wavy prints, or prints in sleeves, won't align perfectly and the blend can blur near the curl.
+- **Glare that covers the same spot in most frames stays.** For 5 frames the result at each pixel comes from the second-darkest frame, so a spot needs to be glare-free in at least 2 frames. Tilting more between frames helps; very large reflections (a window behind you) may not clear.
+- **Exposure can't be locked in browsers.** Mobile browsers mostly ignore `exposureMode: "manual"`. Stage 2 compensates by matching brightness to frame 1, but strong auto-exposure or white-balance swings between frames can still leave faint seams.
+- **Tilt guidance is inferred from the image.** The reticle follows how far the print moves in the frame since frame 1, not motion sensors. Sliding the phone sideways works as well as tilting, but moves the glare less.
+- **Capture resolution varies by browser.** `ImageCapture.takePhoto()` (Chrome on Android) gives full sensor photos; elsewhere, including iOS Safari, frames come from the video stream, which is often limited to 1080p or 4K.
+- **Lens switching on iPhone.** The app avoids iOS's automatic multi-lens cameras, but focus hunting or a lens switch between frames makes alignment fail. Such frames are rejected and the scan continues while 3 or more remain.
+- **Memory on older phones.** The "High" (3000 px) detail setting may exhaust memory on older or low-RAM phones, and the tab may reload. "Standard" (2400 px) is the default.
+- **Storage can be cleared.** Scans live in this browser's storage. Safari may delete data for sites that aren't added to the Home Screen, and any browser may when space runs low. The app requests persistent storage, but the browser decides.
+- **Single-threaded CV.** Without COOP/COEP headers on GitHub Pages, OpenCV runs on one thread.
+- **First load is large** (about 3.5 MiB compressed) because of OpenCV.js; download progress is shown.
+- **Not yet verified on real devices:** iOS Safari's main-thread image-encoding fallback, phone performance, and the screen-reader and switch-access passes. Automated tests use Chromium with a fake camera. See `TESTING.md`.
+- **Build-tool advisories.** `npm audit` reports moderate advisories in `minimatch` via `workbox-build`. That code only runs during the build and isn't shipped; the suggested fix would downgrade `vite-plugin-pwa` across a breaking change.
 
 ## License
 
-MIT. Third-party components are listed in `THIRD_PARTY_NOTICES.md`.
+MIT, see [`LICENSE`](LICENSE). Third-party components (OpenCV, Preact, idb-keyval, Workbox, the Roboto font and Material Symbols) are listed in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).

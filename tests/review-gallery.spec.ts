@@ -26,14 +26,14 @@ for (const colorScheme of ['light', 'dark'] as const) {
   test.describe(`seeded views, ${colorScheme}`, () => {
     test.use({ colorScheme, reducedMotion: 'reduce' });
 
-    test('Review (restored draft) has no axe violations', async ({ page }) => {
+    test('Review (restored draft) has no axe violations @a11y', async ({ page }) => {
       await openSeeded(page, 'review');
       await waitForReview(page);
       await expect(page.getByTestId('rejected-note')).toHaveText("Frame 4 couldn't be aligned and was left out.");
       await expectNoAxeViolations(page);
     });
 
-    test('Gallery, scan dialog and delete confirmation have no axe violations', async ({ page }) => {
+    test('Gallery, scan dialog and delete confirmation have no axe violations @a11y', async ({ page }) => {
       await openSeeded(page, 'gallery');
       await expect(page.getByTestId('gallery-item')).toHaveCount(3);
       await expectNoAxeViolations(page);
@@ -152,7 +152,22 @@ test.describe('gallery behavior', () => {
   });
 });
 
-test('every visible control on seeded Review, Gallery and the scan dialog is at least 48x48', async ({ page }) => {
+test('seeded Review and Gallery reflow at 320 CSS px @a11y', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await openSeeded(page, 'review');
+  await waitForReview(page);
+  const overflow = (): Promise<number> =>
+    page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(await overflow(), 'review').toBeLessThanOrEqual(0);
+  await page.goto('./#/gallery');
+  await expect(page.getByTestId('gallery-item')).toHaveCount(3);
+  expect(await overflow(), 'gallery').toBeLessThanOrEqual(0);
+  await page.getByTestId('gallery-item').first().click();
+  await expect(page.getByTestId('scan-dialog').getByRole('img')).toBeVisible();
+  expect(await overflow(), 'scan dialog').toBeLessThanOrEqual(0);
+});
+
+test('every visible control on seeded Review, Gallery and the scan dialog is at least 48x48 @a11y', async ({ page }) => {
   const small = (): Promise<{ name: string; w: number; h: number }[]> =>
     page.evaluate(() =>
       [...document.querySelectorAll<HTMLElement>('button, a[href], input, select, summary, [role="slider"], [role="switch"]')]

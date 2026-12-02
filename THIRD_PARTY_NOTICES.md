@@ -7,9 +7,9 @@ Snaps is MIT licensed (see `LICENSE`). It ships or depends on the following thir
 | Component | Version | License | Source |
 |---|---|---|---|
 | OpenCV.js (via `@techstark/opencv-js`) | 4.12.0 | Apache-2.0 | https://github.com/opencv/opencv, https://github.com/TechStark/opencv-js |
-| Preact | 11.x | MIT | https://github.com/preactjs/preact |
-| idb-keyval | 6.x | Apache-2.0 | https://github.com/jakearchibald/idb-keyval |
-| Workbox (service worker runtime, `workbox-window`) | 7.x | MIT | https://github.com/GoogleChrome/workbox |
+| Preact | 11.2.0 | MIT | https://github.com/preactjs/preact |
+| idb-keyval | 6.3.0 | Apache-2.0 | https://github.com/jakearchibald/idb-keyval |
+| Workbox (generated service worker runtime and `workbox-window`) | 7.4.1 | MIT | https://github.com/GoogleChrome/workbox |
 
 ## Fonts and icons
 

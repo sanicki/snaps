@@ -12,7 +12,7 @@
     "test:e2e": "playwright test",
     "icons": "node scripts/make-icons.mjs",
     "check:precache": "node scripts/check-precache.mjs",
-    "test:a11y": "playwright test tests/a11y.spec.ts",
+    "test:a11y": "playwright test --grep @a11y",
     "fixture": "node scripts/make-fixture.mjs"
   },
   "repository": {
