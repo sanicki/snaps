@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 test.describe('PWA deploy path', () => {
   test('serves the app under the base path with brand metadata', async ({ page, baseURL }) => {
     await page.goto('./');
-    await expect(page).toHaveTitle('Snaps');
+    await expect(page).toHaveTitle(/Snaps/);
     const manifestHref = await page.locator('link[rel="manifest"]').getAttribute('href');
     expect(manifestHref).toBe(`${new URL(baseURL ?? '').pathname}manifest.webmanifest`);
   });
@@ -24,7 +24,7 @@ test.describe('PWA deploy path', () => {
 
     await context.setOffline(true);
     await page.reload();
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Snaps');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Capture');
     // The ~10 MB OpenCV bundle must come from the precache.
     await expect(page.getByTestId('cv-status')).toHaveAttribute('data-state', 'ready');
     await context.setOffline(false);

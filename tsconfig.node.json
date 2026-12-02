@@ -10,6 +10,7 @@
     "vitest.config.ts",
     "playwright.config.ts",
     "src/config",
+    "src/theme/palette.ts",
     "src/**/*.test.ts",
     "tests"
   ]

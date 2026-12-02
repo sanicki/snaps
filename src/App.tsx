@@ -1,37 +1,48 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef } from 'preact/hooks';
 import { brand } from './config/brand.ts';
-import { getCvClient, type CvLoadState } from './lib/cv-client.ts';
+import { useRoute, type Route } from './router.ts';
+import { LiveRegion } from './ui/LiveRegion.tsx';
+import { DESTINATIONS, NavBar } from './ui/NavBar.tsx';
+import { ThemeToggle } from './ui/ThemeToggle.tsx';
+import { CaptureView } from './views/CaptureView.tsx';
+import { GalleryView } from './views/GalleryView.tsx';
+import { ReviewView } from './views/ReviewView.tsx';
 
-function describe(state: CvLoadState): string {
-  switch (state.status) {
-    case 'loading':
-      return state.phase === 'download'
-        ? `Downloading image engine… ${String(Math.round(state.fraction * 100))}%`
-        : 'Starting image engine…';
-    case 'ready':
-      return `Image engine ready (OpenCV ${state.opencvVersion})`;
-    case 'error':
-      return `Image engine failed to load: ${state.message}`;
-  }
+function viewLabel(route: Route): string {
+  return DESTINATIONS.find((d) => d.route === route)?.label ?? route;
 }
 
-/** Milestone 1 shell: proves the build, base path, worker and offline cache. */
 export function App() {
-  const [cvState, setCvState] = useState<CvLoadState>(() => getCvClient().state);
+  const route = useRoute();
+  // Don't steal focus on first load; do move it to the view title afterwards.
+  const navigated = useRef(false);
+  const firstRoute = useRef(route);
+  if (route !== firstRoute.current) navigated.current = true;
+  const focusTitle = navigated.current;
 
-  useEffect(() => getCvClient().subscribe(setCvState), []);
+  useEffect(() => {
+    document.title = `${viewLabel(route)} · ${brand.name}`;
+  }, [route]);
 
   return (
-    <>
-      <header>
-        <h1>{brand.name}</h1>
+    <div class="app">
+      <a class="skip-link" href="#main" onClick={(e) => {
+        e.preventDefault();
+        document.getElementById('main')?.focus();
+      }}>
+        Skip to content
+      </a>
+      <header class="top-app-bar">
+        <span class="top-app-bar__title">{brand.name}</span>
+        <ThemeToggle />
       </header>
-      <main>
-        <p>{brand.description}</p>
-        <p role="status" data-testid="cv-status" data-state={cvState.status}>
-          {describe(cvState)}
-        </p>
+      <main id="main" class="app-main" tabIndex={-1}>
+        {route === 'capture' && <CaptureView focusTitle={focusTitle} />}
+        {route === 'review' && <ReviewView focusTitle={focusTitle} />}
+        {route === 'gallery' && <GalleryView focusTitle={focusTitle} />}
       </main>
-    </>
+      <NavBar current={route} />
+      <LiveRegion />
+    </div>
   );
 }

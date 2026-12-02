@@ -11,7 +11,8 @@
     "typecheck": "tsc -b --noEmit",
     "test:e2e": "playwright test",
     "icons": "node scripts/make-icons.mjs",
-    "check:precache": "node scripts/check-precache.mjs"
+    "check:precache": "node scripts/check-precache.mjs",
+    "test:a11y": "playwright test tests/a11y.spec.ts"
   },
   "repository": {
     "type": "git",
@@ -43,5 +44,8 @@
     "workbox-window": "^7.4.1"
   },
   "private": "true",
-  "type": "module"
+  "type": "module",
+  "overrides": {
+    "playwright-core": "1.63.0"
+  }
 }

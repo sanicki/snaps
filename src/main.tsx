@@ -1,6 +1,20 @@
 import { render } from 'preact';
 import { registerSW } from 'virtual:pwa-register';
+import 'virtual:theme-tokens.css';
+import './styles/tokens.css';
+import './styles/base.css';
+import './styles/components.css';
+import './styles/shell.css';
+import './styles/views.css';
 import { App } from './App.tsx';
+import { applyThemeMode, loadThemeMode } from './theme/theme-mode.ts';
+
+// Apply the saved theme before the first render to avoid a flash.
+try {
+  applyThemeMode(document.documentElement, loadThemeMode(window.localStorage));
+} catch {
+  // localStorage can throw when site data is blocked; System applies.
+}
 
 const root = document.getElementById('app');
 if (!root) throw new Error('Missing #app root element');
