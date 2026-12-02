@@ -16,6 +16,38 @@ export function announce(message: string): void {
   for (const listener of listeners) listener(message);
 }
 
+let throttleTimer: ReturnType<typeof setTimeout> | undefined;
+let throttledPending: string | undefined;
+let lastThrottledAt = 0;
+
+/**
+ * For fast-changing progress (pipeline stages): announces at most once per
+ * `intervalMs`, always ending on the latest message so the final state is
+ * read out.
+ */
+export function announceThrottled(message: string, intervalMs = 1500): void {
+  const now = Date.now();
+  if (now - lastThrottledAt >= intervalMs && !throttleTimer) {
+    lastThrottledAt = now;
+    announce(message);
+    return;
+  }
+  throttledPending = message;
+  throttleTimer ??= setTimeout(() => {
+    throttleTimer = undefined;
+    lastThrottledAt = Date.now();
+    if (throttledPending !== undefined) announce(throttledPending);
+    throttledPending = undefined;
+  }, Math.max(0, intervalMs - (now - lastThrottledAt)));
+}
+
+/** Drops a pending throttled message (e.g. when an immediate one supersedes it). */
+export function cancelThrottled(): void {
+  if (throttleTimer) clearTimeout(throttleTimer);
+  throttleTimer = undefined;
+  throttledPending = undefined;
+}
+
 /** Lets the same message be announced again (e.g. after a view change). */
 export function resetAnnouncements(): void {
   last = '';

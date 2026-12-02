@@ -34,3 +34,20 @@ The pipeline isn't wired to the camera UI until milestone 4, so these are the de
 - [ ] The same log line's `peak WASM heap` stays well under 1 GiB (desktop: 128 MiB at 2400px). Repeat 5 captures without reloading: the peak doesn't climb.
 - [ ] iPhone, iOS 17 Safari: processing completes, and saved images encode (if `OffscreenCanvas.convertToBlob` is missing, the main-thread fallback must still produce a PNG/JPEG).
 - [ ] With the working resolution set to 3000px, the same phone completes without a crash or tab reload (memory pressure).
+
+## Milestone 4: camera and capture flow
+
+On an Android phone (Chrome) and an iPhone (iOS 17+ Safari), using a real glossy print under a ceiling light:
+
+- [ ] First visit: "Start camera" asks for permission; after allowing, later visits start the camera without the button.
+- [ ] The rear main (wide) camera opens by default. On phones with several rear lenses, the Lens picker lists them, switching works, and the choice is remembered after a reload. It's locked once a frame is captured.
+- [ ] Camera details shows the stream resolution and, after a capture, the capture resolution and method (`takePhoto` on Android Chrome, `video-frame` on iOS). The capture resolution should be the stream's full size or higher.
+- [ ] Detection shows ≥ 8 fps in Camera details on a mid-range phone, and the outline follows the print smoothly (dashed while moving, solid when still).
+- [ ] Auto-capture: holding straight over the print captures frame 1 after about half a second; the reticle then moves the expected way when tilting toward each marker, and each target captures when reached and held.
+- [ ] The glare visibly moves across the print between frames, and the Review result has it removed.
+- [ ] Manual: with Auto-capture off, the capture button works at every step; Undo removes the last frame; Finish is available from 3 frames.
+- [ ] Processing a 5-frame scan takes about 10 s or less, with the progress bar advancing; the app then opens Review.
+- [ ] Text and controls over the camera stay readable over a bright white print and a dark table.
+- [ ] TalkBack / VoiceOver: announcements for photo detected, target guidance, each frame captured and processing are spoken without flooding; the capture button reads "Capture frame N of 5".
+- [ ] Switch Access / Switch Control and a keyboard can capture, undo, finish and toggle Auto-capture.
+- [ ] Leaving the Capture view turns the camera off (the browser's camera indicator goes away).

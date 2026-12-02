@@ -17,6 +17,10 @@ const ICONS = [
   'brightness_auto',
   'light_mode',
   'dark_mode',
+  'undo',
+  'check',
+  'close',
+  'refresh',
 ];
 
 const pkgDir = process.argv[2];
