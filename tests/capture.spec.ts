@@ -100,7 +100,7 @@ test.describe('capture flow (fake camera)', () => {
   });
 
   for (const colorScheme of ['light', 'dark'] as const) {
-    test(`live capture view has no axe violations (${colorScheme})`, async ({ page }) => {
+    test(`live capture view has no axe violations (${colorScheme}) @a11y`, async ({ page }) => {
       await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
       await openCapture(page);
       await setAutoCapture(page, false);

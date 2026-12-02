@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { lensLabel } from '../camera/devices.ts';
-import { CaptureController, type CaptureState } from '../capture/controller.ts';
+import { CaptureController, WORKING_EDGES, type CaptureState } from '../capture/controller.ts';
 import { canFinish, isComplete, MIN_FRAMES, TOTAL_FRAMES } from '../capture/guidance.ts';
 import { drawOverlay } from '../capture/overlay.ts';
 import { getCvClient, type CvLoadState } from '../lib/cv-client.ts';
@@ -232,6 +232,22 @@ export function CaptureView({ focusTitle }: { readonly focusTitle: boolean }) {
           </span>
           <span class="label-large">Auto-capture</span>
         </button>
+        <label class="field">
+          <span class="label-large">Detail</span>
+          <select
+            class="field__select"
+            value={String(state?.workingEdge ?? WORKING_EDGES[0])}
+            disabled={state?.processing !== undefined}
+            aria-describedby="detail-hint"
+            onChange={(e) => controller?.setWorkingEdge(Number(e.currentTarget.value))}
+          >
+            <option value={String(WORKING_EDGES[0])}>Standard ({String(WORKING_EDGES[0])} px)</option>
+            <option value={String(WORKING_EDGES[1])}>High ({String(WORKING_EDGES[1])} px)</option>
+          </select>
+          <span id="detail-hint" class="body-small on-surface-variant">
+            High uses more memory and may fail on older phones.
+          </span>
+        </label>
         <details class="debug-panel">
           <summary class="label-large">Camera details</summary>
           <dl class="body-small">

@@ -14,9 +14,9 @@ import {
   stopStream,
 } from '../camera/camera.ts';
 import { pickDefaultCamera, rearCameras, type CameraInfo } from '../camera/devices.ts';
-import { FrameGrabber, PreviewGrabber, type GrabMethod } from '../camera/grab.ts';
+import { FrameGrabber, PreviewGrabber } from '../camera/grab.ts';
 import type { Point, Quad } from '../cv/geometry.ts';
-import type { PipelineStage, StageMessage } from '../cv/protocol.ts';
+import { DEFAULT_WORKING_MAX_EDGE, MAX_WORKING_MAX_EDGE, type PipelineStage, type StageMessage } from '../cv/protocol.ts';
 import { CvError, getCvClient } from '../lib/cv-client.ts';
 import { adoptProcessed } from '../state/session.ts';
 import { announce, announceThrottled, cancelThrottled } from '../ui/announcer.ts';
@@ -52,6 +52,8 @@ export interface CaptureState {
   readonly reticle: Point | undefined;
   readonly onTarget: boolean;
   readonly autoCapture: boolean;
+  /** Longest edge of the working resolution used for processing. */
+  readonly workingEdge: number;
   readonly capturing: boolean;
   readonly processing: ProcessingState | undefined;
   readonly instruction: string;
@@ -64,6 +66,14 @@ export interface CaptureState {
 
 const LENS_KEY = 'camera-device-id';
 const AUTO_KEY = 'auto-capture';
+const EDGE_KEY = 'working-edge';
+
+export const WORKING_EDGES = [DEFAULT_WORKING_MAX_EDGE, MAX_WORKING_MAX_EDGE] as const;
+
+function storedWorkingEdge(): number {
+  const v = Number(storageGet(EDGE_KEY));
+  return (WORKING_EDGES as readonly number[]).includes(v) ? v : DEFAULT_WORKING_MAX_EDGE;
+}
 const DETECT_INTERVAL_MS = 60; // ≤ ~16 detections per second
 
 function storageGet(key: string): string | null {
@@ -117,7 +127,6 @@ export class CaptureController {
   private detectTimes: number[] = [];
   private lastQuadPresent = false;
   private lastTargetKey = '';
-  private grabMethod: GrabMethod | undefined;
 
   state: CaptureState = {
     camera: 'idle',
@@ -130,6 +139,7 @@ export class CaptureController {
     reticle: undefined,
     onTarget: false,
     autoCapture: storageGet(AUTO_KEY) !== 'off',
+    workingEdge: storedWorkingEdge(),
     capturing: false,
     processing: undefined,
     instruction: 'Start the camera to scan a photo.',
@@ -218,6 +228,12 @@ export class CaptureController {
     this.smoother.reset();
     this.stability.reset();
     await this.start(deviceId);
+  }
+
+  setWorkingEdge(edge: number): void {
+    if (!(WORKING_EDGES as readonly number[]).includes(edge)) return;
+    storageSet(EDGE_KEY, String(edge));
+    this.set({ workingEdge: edge });
   }
 
   setAutoCapture(enabled: boolean): void {
@@ -340,7 +356,6 @@ export class CaptureController {
     this.set({ capturing: true });
     try {
       const frame = await this.grabber.grab(video, this.stream?.getVideoTracks()[0]);
-      this.grabMethod = frame.method;
       const count = await getCvClient().addFrame(frame.bitmap);
       if (count === 1) this.referenceCenter = this.state.quad ? quadCenter(this.state.quad) : { x: 0.5, y: 0.5 };
       this.lastCaptureAt = performance.now();
@@ -392,6 +407,7 @@ export class CaptureController {
     announce(`${announcementPrefix}Processing glare removal`);
     try {
       const processed = await getCvClient().process({
+        workingMaxEdge: this.state.workingEdge,
         onStage: (m) => {
           const label = STAGE_LABELS[m.stage](m.frame, m.frames);
           this.set({ processing: { label, fraction: stageFraction(m) } });
@@ -429,11 +445,6 @@ export class CaptureController {
 
   dismissError(): void {
     this.set({ error: undefined });
-  }
-
-  /** The grab method used for the current scan (for debugging). */
-  get captureMethod(): GrabMethod | undefined {
-    return this.grabMethod;
   }
 
   /** Stops the camera and detection (leaving the view). */

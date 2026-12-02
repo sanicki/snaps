@@ -31,7 +31,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     test.describe(`axe: ${colorScheme} scheme, ${reducedMotion} motion`, () => {
       test.use({ colorScheme, reducedMotion });
       for (const view of VIEWS) {
-        test(`${view.route} view has no violations`, async ({ page }) => {
+        test(`${view.route} view has no violations @a11y`, async ({ page }) => {
           await openView(page, view.route, view.title);
           await expectNoAxeViolations(page);
         });
@@ -46,7 +46,7 @@ test.describe('forced themes', () => {
     ['light', 2, 'dark'],
     ['dark', 1, 'light'],
   ] as const) {
-    test(`forced ${forced} on a ${colorScheme} system has no violations`, async ({ browser }) => {
+    test(`forced ${forced} on a ${colorScheme} system has no violations @a11y`, async ({ browser }) => {
       const context = await browser.newContext({ colorScheme, reducedMotion: 'reduce' });
       const page = await context.newPage();
       for (const view of VIEWS) {
@@ -112,7 +112,7 @@ test.describe('motion tokens', () => {
 });
 
 test.describe('shell', () => {
-  test('every visible control is at least 48x48', async ({ page }) => {
+  test('every visible control is at least 48x48 @a11y', async ({ page }) => {
     for (const view of VIEWS) {
       await openView(page, view.route, view.title);
       const small = await page.evaluate(() =>
@@ -144,6 +144,16 @@ test.describe('shell', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Gallery' })).toBeFocused();
     await expect(page).toHaveTitle('Gallery · Snaps');
     await expect(page.getByRole('link', { name: 'Gallery' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  test('every view reflows at 320 CSS px without horizontal scrolling @a11y', async ({ page }) => {
+    // WCAG 1.4.10: 320px wide is what 1280px at 400% zoom gives.
+    await page.setViewportSize({ width: 320, height: 640 });
+    for (const view of VIEWS) {
+      await openView(page, view.route, view.title);
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expect(overflow, `${view.route} view`).toBeLessThanOrEqual(0);
+    }
   });
 
   test('unknown routes fall back to Capture without a 404', async ({ page }) => {
