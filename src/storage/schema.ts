@@ -36,6 +36,8 @@ export interface Edits {
   readonly corners: Quad;
   readonly rotation: Rotation;
   readonly clahe: boolean;
+  /** Auto levels; drafts saved before it existed read as on. */
+  readonly autoLevels?: boolean;
 }
 
 /** The scan being reviewed, kept so a refresh on Review restores it. */

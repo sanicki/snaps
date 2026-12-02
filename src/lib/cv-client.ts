@@ -1,6 +1,7 @@
 import type {
   DetectedQuad,
   ErrorResponse,
+  ExportedFrame,
   Homography,
   FinalResponse,
   FrameInput,
@@ -49,6 +50,7 @@ export interface RenderOptions {
   readonly corners: Quad;
   readonly rotation: Rotation;
   readonly clahe: boolean;
+  readonly autoLevels?: boolean;
   readonly format: ImageFormat;
   readonly quality?: number;
   readonly maxEdge?: number;
@@ -147,6 +149,12 @@ export class CvClient {
   async loadResult(blended: FrameInput, reference: FrameInput): Promise<{ width: number; height: number }> {
     const r = await this.call({ type: 'load-result', blended, reference }, [...transferOf(blended), ...transferOf(reference)]);
     return r.type === 'loaded' ? { width: r.width, height: r.height } : unexpected(r);
+  }
+
+  /** Debug: the stored capture frames as full-resolution JPEGs (empty if gone). */
+  async exportFrames(): Promise<readonly ExportedFrame[]> {
+    const r = await this.call({ type: 'export-frames' });
+    return r.type === 'exported-frames' ? r.frames : unexpected(r);
   }
 
   async render(options: RenderOptions): Promise<RenderedImage> {

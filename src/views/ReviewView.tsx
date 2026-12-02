@@ -12,6 +12,9 @@ import { announce } from '../ui/announcer.ts';
 import { Icon } from '../ui/Icon.tsx';
 import { showSnackbar } from '../ui/snackbar.ts';
 import { ViewTitle } from './ViewTitle.tsx';
+import { DebugExport } from '../ui/DebugExport.tsx';
+import { LOW_RESOLUTION_PIXELS } from '../camera/grab.ts';
+import { getCaptureLog } from '../state/capture-log.ts';
 
 // Sharp enough for phone screens (about 3 device pixels per CSS pixel).
 const PREVIEW_EDGE = 1600;
@@ -146,7 +149,7 @@ function ReviewEditor({ result }: { readonly result: ScanResult }) {
     const timer = setTimeout(() => {
       const common = { corners: edits.corners, rotation: edits.rotation, format: 'image/jpeg' as const, quality: 0.9, maxEdge: PREVIEW_EDGE };
       (async () => {
-        const after = await renderWithRecovery({ ...common, source: 'result', clahe: edits.clahe });
+        const after = await renderWithRecovery({ ...common, source: 'result', clahe: edits.clahe, autoLevels: edits.autoLevels ?? true });
         const before = await renderWithRecovery({ ...common, source: 'reference', clahe: false });
         if (id !== generation.current) return;
         setAfterBlob(after.blob);
@@ -177,7 +180,13 @@ function ReviewEditor({ result }: { readonly result: ScanResult }) {
     setSaving(true);
     announce('Saving to gallery');
     try {
-      const base = { source: 'result' as const, corners: edits.corners, rotation: edits.rotation, clahe: edits.clahe };
+      const base = {
+        source: 'result' as const,
+        corners: edits.corners,
+        rotation: edits.rotation,
+        clahe: edits.clahe,
+        autoLevels: edits.autoLevels ?? true,
+      };
       const full = await renderWithRecovery({ ...base, format: 'image/png' });
       const thumb = await renderWithRecovery({ ...base, format: 'image/jpeg', quality: 0.8, maxEdge: 360 });
       const id = newScanId();
@@ -211,8 +220,18 @@ function ReviewEditor({ result }: { readonly result: ScanResult }) {
   };
 
   const note = rejectedNote(result);
+  const firstFrame = getCaptureLog().frames[0];
+  const lowResolution = firstFrame !== undefined && firstFrame.width * firstFrame.height < LOW_RESOLUTION_PIXELS;
   return (
     <>
+      {lowResolution && (
+        <p class="card card-filled body-medium" data-testid="low-resolution">
+          This browser captured only {String(firstFrame.width)}×{String(firstFrame.height)} (
+          {(firstFrame.width * firstFrame.height / 1e6).toFixed(1)} MP
+          {firstFrame.method === 'video-frame' ? ' video frames' : ''}), so the scan will be soft. Chrome on
+          Android can take full-resolution photos.
+        </p>
+      )}
       {note && (
         <p class="card card-filled body-medium" data-testid="rejected-note">
           {note}
@@ -283,6 +302,22 @@ function ReviewEditor({ result }: { readonly result: ScanResult }) {
           type="button"
           role="switch"
           class="switch state-layer"
+          aria-checked={edits.autoLevels ?? true}
+          onClick={() => {
+            const on = !(edits.autoLevels ?? true);
+            setEdits({ ...edits, autoLevels: on });
+            announce(on ? 'Auto levels on' : 'Auto levels off');
+          }}
+        >
+          <span class="switch__track" aria-hidden="true">
+            <span class="switch__thumb" />
+          </span>
+          <span class="label-large">Auto levels</span>
+        </button>
+        <button
+          type="button"
+          role="switch"
+          class="switch state-layer"
           aria-checked={edits.clahe}
           onClick={() => {
             setEdits({ ...edits, clahe: !edits.clahe });
@@ -295,6 +330,7 @@ function ReviewEditor({ result }: { readonly result: ScanResult }) {
           <span class="label-large">Enhance contrast</span>
         </button>
       </div>
+      <DebugExport />
       <div class="review-actions">
         <button
           type="button"

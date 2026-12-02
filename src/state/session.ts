@@ -55,7 +55,7 @@ export function adoptProcessed(processed: ProcessedResponse, frameCount: number)
     frameCount,
     durationMs: processed.durationMs,
   };
-  publish({ info, initialEdits: { corners: processed.corners, rotation: 0, clahe: false } });
+  publish({ info, initialEdits: { corners: processed.corners, rotation: 0, clahe: false, autoLevels: true } });
   draftWrite = draftWrite.then(() => persistDraft(info)).catch((error: unknown) => {
     // Losing the draft only matters after a refresh; don't interrupt review.
     console.warn('[draft] could not be saved', error);
@@ -74,7 +74,7 @@ async function persistDraft(info: ScanInfo): Promise<void> {
     blended: blended.blob,
     reference: reference.blob,
     info,
-    edits: latestEdits ?? { corners: info.corners, rotation: 0, clahe: false },
+    edits: latestEdits ?? { corners: info.corners, rotation: 0, clahe: false, autoLevels: true },
     savedAt: Date.now(),
   });
 }
@@ -96,7 +96,7 @@ export async function restoreDraft(): Promise<ScanResult | undefined> {
   // variable changes across the awaits above).
   const arrived = getScanResult();
   if (arrived) return arrived;
-  publish({ info: draft.info, initialEdits: draft.edits });
+  publish({ info: draft.info, initialEdits: { ...draft.edits, autoLevels: draft.edits.autoLevels ?? true } });
   return getScanResult();
 }
 

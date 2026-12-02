@@ -13,6 +13,7 @@ import { copyMat, heapBytes, resizeToMaxEdge } from './image.ts';
 import { lumaOf, normalizeLuminance } from './normalize.ts';
 import { clampRegion, type Rect } from './roi.ts';
 import { boundaryWeights, SOFTMIN_TEMPERATURE, SoftMinAccumulator } from './softmin.ts';
+import { fitVignetting, matchVignetting, removeVignetting } from './vignette.ts';
 import { withScope, type Scope } from './scope.ts';
 import type { Mat, OpenCV } from './types.ts';
 import { warpWithMask } from './warp.ts';
@@ -54,6 +55,8 @@ export interface PipelineResult {
   readonly homographies: ReadonlyMap<number, Homography>;
   /** Reliable optical-flow control points per accepted frame (after frame 1). */
   readonly flowPoints: ReadonlyMap<number, number>;
+  /** Estimated lens vignetting strength k (median over frames; 0 if none or disabled). */
+  readonly vignetting: number;
   /** Detected print outline in region pixels (the whole region if none). */
   readonly corners: Quad;
   readonly cornersDetected: boolean;
@@ -72,6 +75,8 @@ export interface PipelineOptions {
   readonly flow?: FlowOptions | false;
   /** Soft-minimum temperature in luma levels. */
   readonly temperature?: number;
+  /** Lens vignetting correction (default on). */
+  readonly vignetting?: boolean;
   /** Frame weights ramp from 0 to 1 over this fraction of the long edge from each warped boundary. */
   readonly boundaryRamp?: number;
   /** Minimum frames (including frame 1) needed to produce a result. */
@@ -123,6 +128,7 @@ export function processCapture(cv: OpenCV, source: FrameSource, options: Pipelin
     const rejected: RejectedFrame[] = [];
     const homographies = new Map<number, Homography>([[0, IDENTITY]]);
     const flowPoints = new Map<number, number>();
+    const vignetteKs: number[] = [];
 
     for (let i = 1; i < frames; i++) {
       withScope((f) => {
@@ -157,6 +163,14 @@ export function processCapture(cv: OpenCV, source: FrameSource, options: Pipelin
         }
         f.free(frame);
         report({ stage: 'normalize', frame: i, frames });
+        if (options.vignetting !== false) {
+          // Bring the frame to frame 1's vignetting first, so the soft
+          // minimum doesn't prefer copies darkened by the lens's edges.
+          const geometry = { frameWidth, frameHeight, region, homography: result.homography };
+          const fit = fitVignetting(refLuma, lumaOf(warped.data), valid.data, width, height, geometry);
+          matchVignetting(warped.data, width, height, geometry, fit.k);
+          if (fit.samples > 0) vignetteKs.push(fit.k);
+        }
         normalizeLuminance(refLuma, warped, valid);
         report({ stage: 'blend', frame: i, frames });
         // Distance to the warped frame's edge: its weight fades in from there.
@@ -174,6 +188,12 @@ export function processCapture(cv: OpenCV, source: FrameSource, options: Pipelin
     report({ stage: 'finish', frame: frames - 1, frames });
     const blended = s.track(new cv.Mat(height, width, cv.CV_8UC4));
     accumulator.result(blended.data);
+    // Every frame was matched to frame 1, so the blend carries frame 1's
+    // vignetting: remove it with the camera's (median) falloff.
+    const sortedK = [...vignetteKs].sort((a, b) => a - b);
+    const vignetting = sortedK.length > 0 ? sortedK[sortedK.length >> 1]! : 0;
+    removeVignetting(blended.data, width, height, { frameWidth, frameHeight, region, homography: IDENTITY }, vignetting);
+    removeVignetting(reference.data, width, height, { frameWidth, frameHeight, region, homography: IDENTITY }, vignetting);
 
     // Corners come from the glare-free blend, where glare no longer breaks
     // up the print's edges; frame 1 is the fallback.
@@ -190,6 +210,7 @@ export function processCapture(cv: OpenCV, source: FrameSource, options: Pipelin
       rejected,
       homographies,
       flowPoints,
+      vignetting,
       corners,
       cornersDetected: detected !== undefined,
       peakHeapBytes: heapBytes(cv),
