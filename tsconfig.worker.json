@@ -6,5 +6,5 @@
     "types": ["vite/client"]
   },
   "include": ["src/workers", "src/cv", "src/env.d.ts"],
-  "exclude": ["src/**/*.test.ts"]
+  "exclude": ["src/**/*.test.ts", "src/cv/testing"]
 }

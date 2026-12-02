@@ -12,6 +12,7 @@
     "src/config",
     "src/theme/palette.ts",
     "src/**/*.test.ts",
+    "src/cv/testing",
     "tests"
   ]
 }
