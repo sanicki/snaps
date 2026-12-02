@@ -1,31 +1,178 @@
 /// <reference lib="webworker" />
 /**
  * Thin message router for OpenCV work. Algorithms live in src/cv/ as pure
- * functions; this file only loads the runtime and dispatches messages.
- * Messages that arrive before OpenCV is ready are queued, then handled in
- * order once initialization finishes.
+ * functions; this file loads the runtime, keeps per-scan state (captured
+ * frames and the cached blend) and dispatches messages. Messages that
+ * arrive before OpenCV is ready are queued and handled in order.
  */
-import type { WorkerRequest, WorkerResponse } from '../cv/protocol.ts';
-import type { OpenCV } from '../cv/types.ts';
+import { detectQuad } from '../cv/detect.ts';
+import { heapBytes } from '../cv/image.ts';
+import { NotEnoughFramesError, processCapture } from '../cv/pipeline.ts';
+import {
+  DEFAULT_WORKING_MAX_EDGE,
+  MAX_WORKING_MAX_EDGE,
+  type ErrorCode,
+  type FrameInput,
+  type RenderRequest,
+  type WorkerRequest,
+  type WorkerResponse,
+} from '../cv/protocol.ts';
+import { liveObjectCount, release, withScope } from '../cv/scope.ts';
+import type { Mat, OpenCV } from '../cv/types.ts';
+import { unwarp } from '../cv/unwarp.ts';
+import { canEncodeInWorker, copyPixels, encodeInWorker } from './encode.ts';
+import { FrameStore, frameToMat, isRawImage } from './frames.ts';
 import { loadOpenCV } from './load-opencv.ts';
 
 declare const self: DedicatedWorkerGlobalScope;
 
-function post(message: WorkerResponse): void {
-  self.postMessage(message);
+function post(message: WorkerResponse, transfer: Transferable[] = []): void {
+  self.postMessage(message, transfer);
 }
 
-const pending: WorkerRequest[] = [];
-let cv: OpenCV | undefined;
+/** Result of the last `process`, kept for Stage 5 re-runs. */
+interface CachedResult {
+  readonly blended: Mat;
+  readonly reference: Mat;
+}
 
-// `ping` is the only request until the pipeline lands (milestone 3); this
-// becomes a switch over `message.type` once the union has more members.
-function handle(message: WorkerRequest, _cv: OpenCV): void {
-  post({ type: 'pong', id: message.id });
+const frames = new FrameStore();
+let cached: CachedResult | undefined;
+let cv: OpenCV | undefined;
+const pending: WorkerRequest[] = [];
+// Requests are handled strictly in order, so a render never races a process.
+let queue: Promise<void> = Promise.resolve();
+
+function dropCached(): void {
+  if (!cached) return;
+  release(cached.blended);
+  release(cached.reference);
+  cached = undefined;
+}
+
+function closeFrame(frame: FrameInput): void {
+  if (!isRawImage(frame)) frame.close();
+}
+
+function fail(id: number, code: ErrorCode, error: unknown): void {
+  const message = error instanceof Error ? error.message : String(error);
+  const rejected = error instanceof NotEnoughFramesError ? error.rejected : undefined;
+  post(rejected ? { type: 'error', id, code, message, rejected } : { type: 'error', id, code, message });
+}
+
+async function handle(message: WorkerRequest, cvx: OpenCV): Promise<void> {
+  switch (message.type) {
+    case 'ping':
+      post({ type: 'pong', id: message.id });
+      return;
+
+    case 'detect': {
+      try {
+        const quad = withScope((s) => detectQuad(cvx, frameToMat(cvx, message.frame, 640, s)));
+        post({ type: 'detected', id: message.id, quad: quad ?? null });
+      } finally {
+        closeFrame(message.frame);
+      }
+      return;
+    }
+
+    case 'add-frame':
+      // A new frame invalidates any previous result.
+      dropCached();
+      post({ type: 'frames', id: message.id, count: frames.add(message.frame) });
+      return;
+
+    case 'undo-frame':
+      dropCached();
+      post({ type: 'frames', id: message.id, count: frames.undo() });
+      return;
+
+    case 'reset':
+      dropCached();
+      frames.clear();
+      post({ type: 'frames', id: message.id, count: 0 });
+      return;
+
+    case 'process': {
+      if (frames.count === 0) {
+        fail(message.id, 'no-frames', new Error('No frames have been captured.'));
+        return;
+      }
+      dropCached();
+      const edge = Math.min(MAX_WORKING_MAX_EDGE, Math.max(400, message.workingMaxEdge ?? DEFAULT_WORKING_MAX_EDGE));
+      const started = performance.now();
+      const result = processCapture(cvx, frames.source(cvx, edge), {
+        onProgress: (p) => {
+          post({ type: 'stage', id: message.id, ...p });
+        },
+      });
+      cached = { blended: result.blended, reference: result.reference };
+      const durationMs = Math.round(performance.now() - started);
+      console.info(
+        `[cv] processed ${String(result.accepted.length)}/${String(frames.count)} frames at ` +
+          `${String(result.width)}x${String(result.height)} in ${String(durationMs)} ms; ` +
+          `peak WASM heap ${(result.peakHeapBytes / 2 ** 20).toFixed(0)} MiB`,
+      );
+      post({
+        type: 'processed',
+        id: message.id,
+        width: result.width,
+        height: result.height,
+        accepted: result.accepted,
+        rejected: result.rejected,
+        corners: result.corners,
+        cornersDetected: result.cornersDetected,
+        peakHeapBytes: result.peakHeapBytes,
+        liveObjects: liveObjectCount(),
+        durationMs,
+      });
+      return;
+    }
+
+    case 'render':
+      await render(message, cvx);
+      return;
+  }
+}
+
+async function render(message: RenderRequest, cvx: OpenCV): Promise<void> {
+  if (!cached) {
+    fail(message.id, 'no-result', new Error('Nothing has been processed yet.'));
+    return;
+  }
+  const source = message.source === 'result' ? cached.blended : cached.reference;
+  // Copy the pixels out and free every Mat before awaiting the encoder.
+  const { pixels, width, height } = withScope((s) => {
+    const options = message.maxEdge === undefined
+      ? { corners: message.corners, rotation: message.rotation, clahe: message.clahe }
+      : { corners: message.corners, rotation: message.rotation, clahe: message.clahe, maxEdge: message.maxEdge };
+    const out = unwarp(cvx, source, options, s);
+    return { pixels: copyPixels(out), width: out.cols, height: out.rows };
+  });
+  const base = { type: 'rendered', id: message.id, width, height, format: message.format } as const;
+  const quality = message.quality === undefined ? {} : { quality: message.quality };
+  if (canEncodeInWorker()) {
+    const blob = await encodeInWorker(pixels, width, height, message.format, message.quality);
+    post({ ...base, ...quality, blob });
+  } else {
+    // Fallback: the main thread encodes with a regular canvas.
+    post({ ...base, ...quality, pixels: pixels.buffer }, [pixels.buffer]);
+  }
+}
+
+function enqueue(message: WorkerRequest, cvx: OpenCV): void {
+  queue = queue.then(async () => {
+    try {
+      await handle(message, cvx);
+    } catch (error) {
+      const code: ErrorCode = error instanceof NotEnoughFramesError ? 'not-enough-frames' : 'failed';
+      fail(message.id, code, error);
+    }
+  });
 }
 
 self.addEventListener('message', (event: MessageEvent<WorkerRequest>) => {
-  if (cv) handle(event.data, cv);
+  if (cv) enqueue(event.data, cv);
   else pending.push(event.data);
 });
 
@@ -36,7 +183,8 @@ loadOpenCV((phase, loaded, total) => {
     cv = loaded;
     const version = /Version control:\s*(\S+)/.exec(loaded.getBuildInformation() as string)?.[1];
     post({ type: 'ready', opencvVersion: version ?? 'unknown' });
-    for (const message of pending.splice(0)) handle(message, loaded);
+    console.info(`[cv] OpenCV ready; WASM heap ${(heapBytes(loaded) / 2 ** 20).toFixed(0)} MiB`);
+    for (const message of pending.splice(0)) enqueue(message, loaded);
   })
   .catch((error: unknown) => {
     post({ type: 'load-error', message: error instanceof Error ? error.message : String(error) });

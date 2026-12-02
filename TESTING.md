@@ -25,3 +25,12 @@ Devices: an Android phone with current Chrome, an iPhone with iOS 17+ Safari, an
 - [ ] Reduce motion on (Android: Remove animations; iOS: Reduce Motion): theme changes and button hover states switch instantly.
 - [ ] Wide window (tablet landscape or desktop ≥ 840px): the navigation rail replaces the bottom bar.
 - [ ] Notched phones: the top bar and bottom navigation clear the status bar and home indicator.
+
+## Milestone 3: CV module and worker
+
+The pipeline isn't wired to the camera UI until milestone 4, so these are the device checks to run once capture works. Use remote debugging (Chrome `chrome://inspect`, Safari Web Inspector) to see the worker's `[cv]` console lines.
+
+- [ ] Mid-range Android, Chrome: a 5-frame capture logs `processed 5/5 frames at 2400x1800 in N ms`. N should be about 10 s or less (desktop Chromium: ~3.7 s).
+- [ ] The same log line's `peak WASM heap` stays well under 1 GiB (desktop: 128 MiB at 2400px). Repeat 5 captures without reloading: the peak doesn't climb.
+- [ ] iPhone, iOS 17 Safari: processing completes, and saved images encode (if `OffscreenCanvas.convertToBlob` is missing, the main-thread fallback must still produce a PNG/JPEG).
+- [ ] With the working resolution set to 3000px, the same phone completes without a crash or tab reload (memory pressure).

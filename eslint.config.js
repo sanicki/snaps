@@ -23,6 +23,24 @@ export default tseslint.config(
     languageOptions: { globals: globals.browser },
   },
   {
+    // Pixel loops index typed arrays within checked bounds; with
+    // noUncheckedIndexedAccess every read would otherwise need a cast.
+    files: ['src/cv/**/*.ts', 'src/**/*.test.ts', 'tests/**/*.ts'],
+    rules: { '@typescript-eslint/no-non-null-assertion': 'off' },
+  },
+  {
+    // @techstark/opencv-js types constants (cv.CV_8UC4, cv.COLOR_*) and many
+    // returns as `any`; the code that calls OpenCV can't avoid touching them.
+    files: ['src/cv/**/*.ts', 'src/workers/**/*.ts'],
+    rules: {
+      '@typescript-eslint/no-unsafe-argument': 'off',
+      '@typescript-eslint/no-unsafe-assignment': 'off',
+      '@typescript-eslint/no-unsafe-member-access': 'off',
+      '@typescript-eslint/no-unsafe-call': 'off',
+      '@typescript-eslint/no-unsafe-return': 'off',
+    },
+  },
+  {
     files: ['src/workers/**/*.ts'],
     languageOptions: { globals: globals.worker },
   },
