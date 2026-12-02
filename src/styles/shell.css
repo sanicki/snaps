@@ -56,6 +56,10 @@
 /* ---- Navigation bar (compact) ---- */
 .nav {
   grid-area: nav;
+  /* Always reachable, even when a view is taller than the screen. */
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
   background: var(--md-sys-color-surface-container);
   padding-bottom: env(safe-area-inset-bottom);
 }
@@ -119,6 +123,7 @@
   }
 
   .nav {
+    position: static;
     padding-bottom: 0;
     background: var(--md-sys-color-surface);
   }

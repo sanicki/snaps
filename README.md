@@ -20,7 +20,7 @@ npm run test:e2e       # all Playwright tests against `vite preview`; uses BASE_
 npm run test:a11y      # axe (WCAG 2.2 AA) on every view, light/dark, reduced motion
 ```
 
-The e2e tests serve the existing `dist/`, so build with the same `BASE_PATH` first.
+The e2e tests serve the existing `dist/`, so build with the same `BASE_PATH` first. The capture tests use Chrome's fake camera with a generated video (`npm run fixture`, also run automatically by the Playwright global setup).
 
 ## Deployment
 

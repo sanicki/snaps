@@ -1,0 +1,114 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Page } from '@playwright/test';
+
+// Runs in the "camera" project: Chrome's fake camera plays
+// tests/fixtures/print.y4m, a print that holds straight-on and then at each
+// of the four guidance targets in a 10 s loop.
+
+/** Records every live-region announcement, since each one replaces the last. */
+async function recordAnnouncements(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const log: string[] = [];
+    (window as unknown as { __announcements: string[] }).__announcements = log;
+    new MutationObserver(() => {
+      const text = document.querySelector('[data-testid="live-region"]')?.textContent.trim();
+      if (text && log.at(-1) !== text) log.push(text);
+    }).observe(document, { subtree: true, childList: true, characterData: true });
+  });
+}
+
+function announcements(page: Page): Promise<string[]> {
+  return page.evaluate(() => (window as unknown as { __announcements: string[] }).__announcements);
+}
+
+async function openCapture(page: Page): Promise<void> {
+  await page.goto('./#/capture');
+  await expect(page.getByTestId('cv-status')).toHaveAttribute('data-state', 'ready', { timeout: 30_000 });
+  // Permission is pre-granted, so the camera starts without a click.
+  await expect(page.getByTestId('camera-video')).toHaveJSProperty('readyState', 4, { timeout: 15_000 });
+}
+
+async function setAutoCapture(page: Page, on: boolean): Promise<void> {
+  const toggle = page.getByRole('switch', { name: 'Auto-capture' });
+  if ((await toggle.getAttribute('aria-checked')) !== String(on)) await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-checked', String(on));
+}
+
+test.describe('capture flow (fake camera)', () => {
+  test.describe.configure({ timeout: 120_000 });
+
+  test('auto-captures all five frames, processes and reaches Review', async ({ page }) => {
+    await recordAnnouncements(page);
+    await openCapture(page);
+    await setAutoCapture(page, true);
+
+    await expect(page).toHaveURL(/#\/review$/, { timeout: 90_000 });
+    await expect(page.getByRole('heading', { level: 1, name: 'Review and adjust' })).toBeVisible();
+    const result = page.getByTestId('review-result');
+    await expect(result).toBeVisible({ timeout: 15_000 });
+    expect(await result.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(100);
+    await expect(page.getByText(/Blended from 5 of 5 frames/)).toBeVisible();
+
+    const said = await announcements(page);
+    for (const expected of [
+      'Photo detected',
+      'Frame 1 captured',
+      'Move to target 1 of 4',
+      'Frame 5 captured. Processing glare removal',
+      'Glare removal finished. Opening review.',
+    ]) {
+      expect(said, `announced "${expected}"`).toContain(expected);
+    }
+    // Throttled: never the same message twice in a row.
+    said.forEach((m, i) => {
+      expect(m).not.toBe(said[i - 1]);
+    });
+  });
+
+  test('manual capture with undo, finishing early at three frames', async ({ page }) => {
+    await openCapture(page);
+    await setAutoCapture(page, false);
+    const shutter = page.getByTestId('shutter');
+    const count = page.getByTestId('frame-count');
+    const finish = page.getByRole('button', { name: 'Finish' });
+    const undo = page.getByRole('button', { name: 'Undo last frame' });
+
+    await expect(undo).toHaveAttribute('aria-disabled', 'true');
+    await expect(finish).toHaveAttribute('aria-disabled', 'true');
+
+    await shutter.click();
+    await expect(count).toContainText('1 captured');
+    await expect(page.getByTestId('debug-capture')).toHaveText(/^\d+×\d+ via (takePhoto|video-frame)$/);
+    await shutter.click();
+    await expect(count).toContainText('2 captured');
+    await undo.click();
+    await expect(count).toContainText('1 captured');
+    await page.waitForTimeout(600); // let the fake video move on a little
+    await shutter.click();
+    await expect(count).toContainText('2 captured');
+    await page.waitForTimeout(600);
+    await shutter.click();
+    await expect(count).toContainText('3 captured');
+
+    await expect(finish).toHaveAttribute('aria-disabled', 'false');
+    await finish.click();
+    await expect(page.getByTestId('processing')).toBeVisible();
+    await expect(page.getByTestId('live-region')).toHaveText(/Processing glare removal|Aligning|Preparing/);
+    await expect(page).toHaveURL(/#\/review$/, { timeout: 60_000 });
+    await expect(page.getByTestId('review-result')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(/of 3 frames/)).toBeVisible();
+  });
+
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`live capture view has no axe violations (${colorScheme})`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+      await openCapture(page);
+      await setAutoCapture(page, false);
+      await expect(page.getByTestId('capture-instruction')).toBeVisible();
+      const results = await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+        .analyze();
+      expect(results.violations.map((v) => ({ id: v.id, targets: v.nodes.map((n) => n.target.join(' ')) }))).toEqual([]);
+    });
+  }
+});

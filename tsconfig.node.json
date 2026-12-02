@@ -13,6 +13,7 @@
     "src/theme/palette.ts",
     "src/**/*.test.ts",
     "src/cv/testing",
-    "tests"
+    "tests",
+    "scripts/*.d.mts"
   ]
 }

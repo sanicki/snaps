@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import { FIXTURE_PATH } from './scripts/make-fixture.mjs';
 import { normalizeBasePath } from './src/config/base-path.ts';
 
 // Must match the BASE_PATH that `dist/` was built with.
@@ -16,7 +17,31 @@ export default defineConfig({
     baseURL: `http://localhost:${String(port)}${base}`,
     trace: 'off',
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  globalSetup: './tests/global-setup.ts',
+  projects: [
+    {
+      name: 'chromium',
+      testIgnore: /capture\.spec\.ts/,
+      use: { ...devices['Desktop Chrome'] },
+    },
+    {
+      // Chrome's fake camera plays tests/fixtures/print.y4m (made by
+      // scripts/make-fixture.mjs) and auto-grants camera permission.
+      name: 'camera',
+      testMatch: /capture\.spec\.ts/,
+      use: {
+        ...devices['Pixel 7'],
+        permissions: ['camera'],
+        launchOptions: {
+          args: [
+            '--use-fake-ui-for-media-stream',
+            '--use-fake-device-for-media-stream',
+            `--use-file-for-fake-video-capture=${FIXTURE_PATH}`,
+          ],
+        },
+      },
+    },
+  ],
   webServer: {
     // Serves the production build; run `npm run build` (same BASE_PATH) first.
     command: `npx vite preview --port ${String(port)} --strictPort`,
