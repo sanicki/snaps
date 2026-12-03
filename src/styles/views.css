@@ -510,8 +510,13 @@
 }
 
 .review-bar .btn {
-  flex: 1;
-  max-width: 220px;
+  flex: 0 1 auto;
+}
+
+/* The main action takes the spare width, so "Update My Scans" fits on one line. */
+.review-bar .btn-filled {
+  flex: 1 1 auto;
+  max-width: 260px;
 }
 
 /* ---- Review: corner editor ---- */
@@ -664,7 +669,15 @@
   color: var(--md-sys-color-on-surface-variant);
 }
 
-/* "In your Photos" / "Not in your Photos yet": the icon carries the state
+/* No browser image menu (save, copy, search) on a long-press: the app's own
+   actions are in My Scans. Android also gets a contextmenu preventDefault. */
+.no-callout {
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* "Saved to device" / "Not saved to device": the icon carries the state
    alongside the words, never color alone. */
 .copy-status {
   display: inline-flex;

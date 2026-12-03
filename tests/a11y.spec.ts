@@ -4,7 +4,7 @@ import { expect, test, type Page } from '@playwright/test';
 const VIEWS = [
   { route: 'capture', title: 'Scan' },
   { route: 'review', title: 'Review' },
-  { route: 'gallery', title: 'My scans' },
+  { route: 'gallery', title: 'My Scans' },
 ] as const;
 
 const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];

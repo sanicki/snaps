@@ -181,16 +181,25 @@ test.describe('capture flow (fake camera)', () => {
     await expect(page).toHaveURL(/#\/review$/, { timeout: 60_000 });
     await expect(page.getByTestId('review-result')).toBeVisible({ timeout: 15_000 });
 
-    await page.getByRole('button', { name: 'Save to Photos' }).click();
-    await expect(page.getByTestId('snackbar')).toContainText('Saved to your Photos', { timeout: 30_000 });
-    expect(await pickedFiles(page)).toEqual([
-      expect.objectContaining({ startIn: 'pictures', type: 'image/jpeg', suggestedName: expect.stringMatching(/\.jpg$/) }),
-    ]);
+    // Review only adds the scan to My Scans; saving to the device is from there.
+    await page.getByRole('button', { name: 'Add to My Scans' }).click();
+    await expect(page.getByTestId('snackbar')).toContainText('Added to My Scans', { timeout: 30_000 });
+    expect(await pickedFiles(page)).toEqual([]);
+    // Added once: saving again updates it.
+    await expect(page.getByRole('button', { name: 'Update My Scans' })).toBeVisible();
 
     await page.goto('./#/gallery');
     const item = page.getByTestId('gallery-item');
     await expect(item).toHaveCount(1);
-    await expect(item).toContainText('In your Photos');
+    await expect(item).toContainText('Not saved to device');
+    await item.click();
+    await expect(page.getByTestId('scan-dialog').locator('.viewer__actions button')).toHaveText(['Save', 'Share', 'Edit', 'Delete']);
+    await page.getByTestId('scan-dialog').getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByTestId('scan-dialog').getByText('Saved to device')).toBeVisible();
+    expect(await pickedFiles(page)).toEqual([
+      expect.objectContaining({ startIn: 'pictures', type: 'image/jpeg', suggestedName: expect.stringMatching(/\.jpg$/) }),
+    ]);
+    await page.getByTestId('scan-dialog').getByRole('button', { name: 'Close', exact: true }).click();
     const size = async (): Promise<number[]> =>
       /(\d+) by (\d+)/.exec((await item.textContent()) ?? '')?.slice(1).map(Number) ?? [];
     const [w0, h0] = await size();
@@ -198,27 +207,28 @@ test.describe('capture flow (fake camera)', () => {
     // Review still holds this scan (already saved), so no discard prompt.
     await page.getByTestId('scan-dialog').getByRole('button', { name: 'Edit' }).click();
     await expect(page).toHaveURL(/#\/review$/);
-    // A reopened scan closes back to My scans instead of retaking.
+    // A reopened scan closes back to My Scans instead of retaking.
     await expect(page.getByRole('button', { name: 'Close', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Update My Scans' })).toBeVisible();
     await expect(page.getByTestId('review-result')).toBeVisible({ timeout: 15_000 });
 
     await page.getByRole('button', { name: 'Rotate right' }).click();
     await expect(page.getByText('Updating…')).toHaveCount(0, { timeout: 15_000 });
-    await page.getByRole('button', { name: 'Save to Photos' }).click();
-    // The first save's snackbar may still be up, so wait for the second copy.
-    await expect.poll(async () => (await pickedFiles(page)).length, { timeout: 30_000 }).toBe(2);
-    await expect(page.getByRole('button', { name: 'Save to Photos' })).toHaveAttribute('aria-disabled', 'false');
+    await page.getByRole('button', { name: 'Update My Scans' }).click();
+    await expect(page.getByTestId('snackbar')).toContainText('My Scans updated', { timeout: 30_000 });
 
     await page.goto('./#/gallery');
     await expect(item).toHaveCount(1);
     expect(await size()).toEqual([h0, w0]);
+    // The copy on the device is the old version now.
+    await expect(item).toContainText('Not saved to device');
 
     // Reopening survives a reload (the draft keeps which scan is being edited).
     await item.click();
     await page.getByTestId('scan-dialog').getByRole('button', { name: 'Edit' }).click();
-    await expect(page.getByRole('button', { name: 'Close', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Update My Scans' })).toBeVisible();
     await page.reload();
-    await expect(page.getByRole('button', { name: 'Close', exact: true })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('button', { name: 'Update My Scans' })).toBeVisible({ timeout: 15_000 });
   });
 
   for (const colorScheme of ['light', 'dark'] as const) {

@@ -11,7 +11,7 @@ import { CaptureView } from './views/CaptureView.tsx';
 import { GalleryView } from './views/GalleryView.tsx';
 import { ReviewView } from './views/ReviewView.tsx';
 
-const VIEW_LABELS: Record<Route, string> = { capture: 'Scan', review: 'Review', gallery: 'My scans' };
+const VIEW_LABELS: Record<Route, string> = { capture: 'Scan', review: 'Review', gallery: 'My Scans' };
 
 export function App() {
   const route = useRoute();
@@ -26,7 +26,7 @@ export function App() {
     document.title = `${VIEW_LABELS[route]} · ${brand.name}`;
   }, [route]);
 
-  // Review belongs to Scan, or to My scans when a saved scan is being edited.
+  // Review belongs to Scan, or to My Scans when a saved scan is being edited.
   const fromGallery = scan?.scanId !== undefined;
   const navRoute: Route = route === 'review' ? (fromGallery ? 'gallery' : 'capture') : route;
 

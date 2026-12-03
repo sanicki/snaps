@@ -98,17 +98,13 @@ test('keyboard only: capture, adjust every corner, save and export', async ({ pa
   await expect(page.getByRole('radio', { name: 'Strong' })).toBeChecked();
   await expect(page.getByText('Updating…')).toHaveCount(0, { timeout: 15_000 });
 
-  await tabTo(page, /^Save to Photos$/);
+  await tabTo(page, /^Add to My Scans$/);
   await page.keyboard.press('Enter');
   const snackbar = page.getByTestId('snackbar');
-  await expect(snackbar).toContainText('Saved to your Photos', { timeout: 30_000 });
-  // A JPEG through the save picker, opened at the Pictures folder.
-  expect(await pickedFiles(page)).toEqual([
-    expect.objectContaining({ startIn: 'pictures', type: 'image/jpeg', suggestedName: expect.stringMatching(/^snaps-\d{8}-\d{6}\.jpg$/) }),
-  ]);
+  await expect(snackbar).toContainText('Added to My Scans', { timeout: 30_000 });
 
-  // Go to My scans through the snackbar's action.
-  await tabTo(page, /^My scans$/);
+  // Go to My Scans through the snackbar's action.
+  await tabTo(page, /^View$/);
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/#\/gallery$/);
   const item = page.getByTestId('gallery-item');
@@ -122,9 +118,17 @@ test('keyboard only: capture, adjust every corner, save and export', async ({ pa
   const dialog = page.getByTestId('scan-dialog');
   await expect(dialog.getByRole('img')).toBeVisible();
 
-  await expect(dialog.getByText('In your Photos')).toBeVisible();
-  // Send: desktop Chromium can't share files, so it downloads instead.
-  await tabTo(page, /^Send to family or another app$/);
+  await expect(dialog.getByText('Not saved to device')).toBeVisible();
+  // Save: a JPEG through the save picker, opened at the Pictures folder.
+  await tabTo(page, /^Save$/);
+  await page.keyboard.press('Enter');
+  await expect(dialog.getByText('Saved to device')).toBeVisible();
+  expect(await pickedFiles(page)).toEqual([
+    expect.objectContaining({ startIn: 'pictures', type: 'image/jpeg', suggestedName: expect.stringMatching(/^snaps-\d{8}-\d{6}\.jpg$/) }),
+  ]);
+  // Share: desktop Chromium can't share files, so it downloads instead.
+  await tabTo(page, /^Share$/);
+  await expect(dialog.getByRole('button', { name: 'Share' })).toHaveAttribute('aria-disabled', 'false');
   const download = page.waitForEvent('download');
   await page.keyboard.press('Enter');
   expect((await download).suggestedFilename()).toMatch(/\.jpg$/);
