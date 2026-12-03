@@ -88,7 +88,9 @@ export interface CaptureState {
   };
 }
 
-const LENS_KEY = 'camera-device-id';
+// Renamed (was 'camera-device-id') so a lens remembered while the default
+// could wrongly be Android's camera 2 doesn't keep overriding camera 0.
+const LENS_KEY = 'camera-lens';
 const AUTO_KEY = 'auto-capture';
 const EDGE_KEY = 'working-edge';
 

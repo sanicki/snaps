@@ -168,3 +168,11 @@ The user's raw frames (a dark print, about 14% of the photo, on a wood table) sh
 
 - **A print that is partly out of view is no longer detected.** The contrast check needs table on the outside of every side, so the live outline ("Photo found") shows only when the whole print is in view. This matches the frame-1 instruction. The capture e2e test had pressed the button 2.5 s after the first "Photo found", which in the fake camera's loop lands after the 1.5 s straight-on hold; the old detector still reported the clipped print there. The test now presses during a steady "Photo found" hold.
 - **Live tracking keeps FAST threshold 20** (OpenCV's default, as before). The lower capture threshold isn't applied to previews until it's checked on devices.
+
+## Fix: Android defaulted to camera 2; saving reaches the phone's photos
+
+- **Default lens.** The user's phone used "camera 2, facing back" by default. The pick took the first rear camera in the browser's list, assuming camera 0 is listed first. It isn't always, and the labels use "camera N" as well as "camera2 N". Android cameras are now picked by number, lowest first (camera 0 is the main one), even if the browser opened another for `facingMode: 'environment'`. The picker labels them "Camera 0 (main)", "Camera 2" and so on. The remembered-lens storage key was renamed, so a lens saved before this fix no longer overrides camera 0. A camera 2 photo was out of focus, which explained most of the quality gap with PhotoScan.
+- **Saving to the camera roll.** A web app can't write to Photos directly. Save still stores the scan in the in-app gallery, and now also exports a JPEG (quality 0.95):
+  - Android and desktop: downloaded. Android's gallery and Google Photos list downloaded images (Downloads).
+  - iOS: a download goes to Files, and the share sheet needs a fresh tap (the render takes too long for the save tap's activation to last). So the confirmation offers "Save to Photos", which opens the share sheet for "Save Image".
+

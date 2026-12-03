@@ -26,6 +26,18 @@ describe('camera selection', () => {
     expect(rearCameras(android).map((c) => c.deviceId)).toEqual(['a0', 'a2']);
   });
 
+  it('picks camera 0 on Android even when another rear camera is listed first', () => {
+    const reordered: CameraInfo[] = [
+      { deviceId: 'b2', label: 'camera 2, facing back' },
+      { deviceId: 'b1', label: 'camera 1, facing front' },
+      { deviceId: 'b0', label: 'camera 0, facing back' },
+    ];
+    expect(pickDefaultCamera(reordered)?.deviceId).toBe('b0');
+    // Even if the browser opened camera 2 for facingMode: 'environment'.
+    expect(pickDefaultCamera(reordered, { current: 'b2' })?.deviceId).toBe('b0');
+    expect(pickDefaultCamera([android[2]!, android[0]!])?.deviceId).toBe('a0');
+  });
+
   it('prefers a remembered choice that still exists', () => {
     expect(pickDefaultCamera(ios, { remembered: 'uw' })?.deviceId).toBe('uw');
     expect(pickDefaultCamera(ios, { remembered: 'gone' })?.deviceId).toBe('main');
@@ -49,5 +61,7 @@ describe('camera selection', () => {
     expect(lensLabel(ios[4]!, 0)).toBe('Main (wide)');
     expect(lensLabel(ios[3]!, 0)).toBe('Ultra Wide');
     expect(lensLabel({ deviceId: 'z', label: '' }, 2)).toBe('Camera 3');
+    expect(lensLabel(android[0]!, 0)).toBe('Camera 0 (main)');
+    expect(lensLabel({ deviceId: 'b2', label: 'camera 2, facing back' }, 1)).toBe('Camera 2');
   });
 });

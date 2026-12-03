@@ -79,9 +79,12 @@ test('keyboard only: capture, adjust every corner, save and export', async ({ pa
   await expect(page.getByText('Updating…')).toHaveCount(0, { timeout: 15_000 });
 
   await tabTo(page, /^Save to gallery$/);
+  const deviceCopy = page.waitForEvent('download', { timeout: 30_000 });
   await page.keyboard.press('Enter');
   const snackbar = page.getByTestId('snackbar');
   await expect(snackbar).toContainText('Saved to gallery', { timeout: 30_000 });
+  // A JPEG copy for the phone's photos (Android lists downloads in its gallery).
+  expect((await deviceCopy).suggestedFilename()).toMatch(/^snaps-\d{8}-\d{6}\.jpg$/);
 
   // Go to the gallery through the snackbar's action.
   await tabTo(page, /^View$/);

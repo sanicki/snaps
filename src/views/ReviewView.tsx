@@ -7,6 +7,7 @@ import { CornerEditor } from '../review/CornerEditor.tsx';
 import { routeHref } from '../router.ts';
 import { discardScan, reloadIntoWorker, restoreDraft, updateEdits, useScanResult, type ScanResult } from '../state/session.ts';
 import { newScanId, requestPersistence, saveScan } from '../storage/gallery.ts';
+import { DEVICE_COPY_QUALITY, downloadBlob, exportFileName, isIOS, shareOrDownload, toJpeg } from '../gallery/export.ts';
 import type { Edits } from '../storage/schema.ts';
 import { announce } from '../ui/announcer.ts';
 import { Icon } from '../ui/Icon.tsx';
@@ -204,12 +205,28 @@ function ReviewEditor({ result }: { readonly result: ScanResult }) {
         image: full.blob,
       });
       void requestPersistence();
-      showSnackbar('Saved to gallery', {
-        label: 'View',
-        run: () => {
-          location.hash = routeHref('gallery');
-        },
-      });
+      // Also put a copy where the phone's photos are. A web app can't write
+      // to the camera roll itself: on Android a downloaded image shows up in
+      // the gallery (Downloads); on iOS only the share sheet's "Save Image"
+      // reaches Photos, and it needs a fresh tap, so it's offered instead.
+      const fileName = exportFileName(new Date(), 'jpeg');
+      const copy = await toJpeg(full.blob, DEVICE_COPY_QUALITY);
+      if (isIOS()) {
+        showSnackbar('Saved to gallery', {
+          label: 'Save to Photos',
+          run: () => {
+            void shareOrDownload(copy, fileName);
+          },
+        });
+      } else {
+        downloadBlob(copy, fileName);
+        showSnackbar('Saved to gallery and your photos (Downloads)', {
+          label: 'View',
+          run: () => {
+            location.hash = routeHref('gallery');
+          },
+        });
+      }
     } catch (e) {
       const message = `Saving failed: ${e instanceof Error ? e.message : String(e)}`;
       setError(message);

@@ -116,3 +116,10 @@ On an Android phone and an iPhone, with real glossy prints (one with a ceiling l
 - [ ] Scan a print with a reflection near one corner in frame 1: the corner is still placed on the print.
 - [ ] Scan a white-bordered print: the corners sit on the outer edge of the border, not on the picture inside it.
 
+## Default lens and saving to photos
+
+- [ ] Android with several rear cameras: on first open (or after this update), Camera details shows "Camera 0 (main)" selected, and frame 1 is sharp at 100%.
+- [ ] Choosing another lens is remembered across reloads, and choosing Camera 0 again switches back.
+- [ ] Android: Save to gallery also downloads a JPEG; it appears in the phone's gallery or Google Photos under Downloads.
+- [ ] iPhone: Save to gallery shows "Save to Photos"; tapping it opens the share sheet, and "Save Image" puts the scan in Photos.
+
