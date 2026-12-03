@@ -28,10 +28,14 @@ async function openCapture(page: Page): Promise<void> {
   await expect(page.getByTestId('camera-video')).toHaveJSProperty('readyState', 4, { timeout: 15_000 });
 }
 
+/** Auto-capture lives in the settings dialog: open it, set the switch, close it. */
 async function setAutoCapture(page: Page, on: boolean): Promise<void> {
+  await page.getByTestId('settings-button').click();
   const toggle = page.getByRole('switch', { name: 'Auto-capture' });
   if ((await toggle.getAttribute('aria-checked')) !== String(on)) await toggle.click();
   await expect(toggle).toHaveAttribute('aria-checked', String(on));
+  await page.getByRole('button', { name: 'Close settings' }).click();
+  await expect(page.getByTestId('settings')).toBeHidden();
 }
 
 /**
@@ -70,11 +74,11 @@ test.describe('capture flow (fake camera)', () => {
     await expect(page.getByTestId('frame-count')).toContainText('1 captured');
 
     await expect(page).toHaveURL(/#\/review$/, { timeout: 90_000 });
-    await expect(page.getByRole('heading', { level: 1, name: 'Review and adjust' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Review' })).toBeAttached();
     const result = page.getByTestId('review-result');
     await expect(result).toBeVisible({ timeout: 15_000 });
     expect(await result.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(100);
-    await expect(page.getByText(/Blended from 5 of 5 frames/)).toBeVisible();
+    await expect(page.getByText(/Glare-free from 5 of 5 frames/)).toBeVisible();
 
     const said = await announcements(page);
     for (const expected of [
@@ -133,8 +137,12 @@ test.describe('capture flow (fake camera)', () => {
     // The fake camera is 480×360: Review warns that the capture was low-resolution.
     await expect(page.getByTestId('low-resolution')).toContainText('480×360');
 
-    // Debug export: one ZIP with every raw frame and the capture details.
-    const debug = page.getByTestId('debug-export');
+    // Debug export, in the settings' Diagnostics: one ZIP with every raw
+    // frame and the capture details.
+    await page.getByTestId('settings-button').click();
+    const settings = page.getByTestId('settings');
+    await settings.getByText('Diagnostics').click();
+    const debug = settings.getByTestId('debug-export');
     await debug.locator('summary').click();
     const downloadEvent = page.waitForEvent('download');
     await debug.getByRole('button', { name: 'Download raw frames' }).click();
@@ -189,7 +197,7 @@ test.describe('capture flow (fake camera)', () => {
     await page.getByTestId('scan-dialog').getByRole('button', { name: 'Edit' }).click();
     await expect(page).toHaveURL(/#\/review$/);
     await expect(page.getByRole('button', { name: 'Save changes' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Close' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Close', exact: true })).toBeVisible();
 
     await page.getByRole('button', { name: 'Rotate right' }).click();
     await expect(page.getByText('Updating…')).toHaveCount(0, { timeout: 15_000 });

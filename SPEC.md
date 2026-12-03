@@ -40,7 +40,8 @@ Build an open-source Progressive Web App that removes glare from photographed pr
 
 ## Design system (Material Design 3)
 - Define tokens as CSS custom properties: `primary`, `on-primary`, `primary-container`, `on-primary-container`, `secondary`, `on-secondary`, `surface`, `surface-container-lowest` through `surface-container-highest`, `on-surface`, `on-surface-variant`, `outline`, `outline-variant`, `error`, `on-error`, `scrim`. Generate light and dark sets from the seed color in `brand.ts`.
-- Theme follows `prefers-color-scheme` by default. A toggle cycles System, Light and Dark, and the choice persists.
+- Theme follows `prefers-color-scheme` by default. Settings offers Match the device, Light and Dark, and the choice persists.
+- One settings panel (a gear button on every view) holds the camera settings (auto-capture, lens, detail), theme, download format, the storage estimate and diagnostics. Navigation has two destinations: Scan and Gallery. Review opens from either and has a back button instead of the navigation bar.
 - Use the MD3 type scale, an 8dp spacing grid (4dp for fine adjustments), tonal elevation, and state layers for hover, focus-visible and pressed. Every touch target is at least 48x48dp.
 - Define motion as duration and easing tokens. All transitions use them, and every duration becomes 0 under `prefers-reduced-motion: reduce`.
 
@@ -51,21 +52,22 @@ Build an open-source Progressive Web App that removes glare from photographed pr
 - Grab capture frames with `ImageCapture.takePhoto()` where it exists (Chrome on Android), asking for the largest photo size from `getPhotoCapabilities()` (some devices otherwise return a video-sized photo), and fall back to video frames if a photo is smaller than the video picture. Elsewhere, including iOS Safari, draw the current video frame to a canvas at the stream's full resolution. Show the actual capture resolution in a small debug panel.
 - Live detection: send frames downscaled to about 640px on the longest edge to the worker as transferable `ImageBitmap`s. Keep at most one frame in flight and drop frames while the worker is busy. Draw the detected quadrilateral on a canvas over the video and smooth corners across frames.
 - Capture sequence (PhotoScan-style, see "Reference" below): frame 1 straight on, taken with the capture button (never automatically: the user decides the photo is framed, and capture doesn't wait on edge detection; the detected outline is shown as a guide). Then four dots appear on the photo itself, a quarter of the way in from each corner, and a fixed circle sits in the center of the screen. The user moves the phone until the circle covers a dot, one frame per dot, in any order, so the glare moves between frames. After frame 1 the photo is tracked by matching ORB features of each preview frame against the frame-1 preview (outline detection alone fails once part of the print leaves the screen), and the dots move with it. Auto-capture when the tracked view has been stable for about 500 ms with the circle on a dot. Reject a dot frame that is much blurrier than frame 1 (directional gradient energy below 60%) and ask the user to hold still. A manual capture button is always available for every step. Add "Undo last frame" and allow finishing early with at least 3 frames.
+- The camera is full screen: no top app bar, only the instruction and frame dots (one per frame) on a top scrim, with the settings button, and Undo, the capture button and Finish on a bottom scrim. Errors show inside the viewfinder.
 - Put text and controls over the camera feed on a scrim so contrast holds on any background.
 
 ### 2. Review and Adjust
-- Before/after comparison slider (frame 1 against the result), built as an ARIA slider that works with arrow keys.
+- The photo is shown once: the result, or, in Corners mode, frame 1 with the corner handles. Pressing and holding the result (or the Original toggle) shows frame 1 for comparison. Starts in Corners mode when the edges weren't found.
 - Four corner handles that work with pointer drag and with the keyboard: each handle is focusable, arrow keys move it 1px at output scale, Shift+arrow moves it 10px. Each handle has an accessible name such as "Top-left corner" and announces its position. Show a magnifier loupe while dragging.
 - Rotate left and right by 90 degrees.
-- Optional contrast enhancement toggle using CLAHE on the L channel in Lab color space.
+- Enhance: Off, Auto (auto levels) or Strong (auto levels plus CLAHE on the L channel in Lab color space), as one segmented control.
 - When corners, rotation or contrast change, re-run only Stage 5 (and CLAHE) on the blended image cached in the worker. Alignment and blending run once per capture.
-- Actions: Save to gallery, Retake. Saving also puts a JPEG copy in the phone's photos: downloaded on Android (the gallery lists downloads); on iOS the confirmation offers "Save to Photos" through the share sheet. Once saved, or when a saved scan is reopened, the action is "Save changes" and updates that scan, and Retake becomes Close.
+- Actions, pinned to the bottom of the screen: Save to gallery, Retake. Saving also puts a JPEG copy in the phone's photos: downloaded on Android (the gallery lists downloads); on iOS the confirmation offers "Save to Photos" through the share sheet. Once saved, or when a saved scan is reopened, the action is "Save changes" and updates that scan, and Retake becomes Close.
 
 ### 3. Gallery
 - Grid of thumbnails from IndexedDB. Store the full-resolution blob, a small thumbnail and metadata (date, size, frame count) for each scan, plus its source for re-editing: the glare-free blend (PNG) and frame 1 (JPEG) at working resolution, the scan info and the edits.
-- Tapping a scan opens it with Edit, Share and Delete, plus downloads. Edit reopens it in Review with its saved corners, rotation and enhancements, as PhotoScan allows; if Review holds an unsaved scan, ask before replacing it. Scans saved before sources were stored can't be edited.
-- Share uses `navigator.share` with files after checking `navigator.canShare({ files })`, and falls back to download. Download as PNG or JPEG (quality 0.92). Delete asks for confirmation and offers undo.
-- Call `navigator.storage.persist()` after the first save and show the storage estimate. Explain in the UI that iOS may clear data for sites that aren't installed to the home screen.
+- Tapping a scan opens it full screen with Edit, Share, Download and Delete. Edit reopens it in Review with its saved corners, rotation and enhancements, as PhotoScan allows; if Review holds an unsaved scan, ask before replacing it. Scans saved before sources were stored can't be edited.
+- Share uses `navigator.share` with files after checking `navigator.canShare({ files })`, and falls back to download. Download as PNG or JPEG (quality 0.92), in the format chosen in settings (JPEG by default). Delete asks for confirmation and offers undo.
+- Call `navigator.storage.persist()` after the first save and show the storage estimate in settings. Explain there that iOS may clear data for sites that aren't installed to the home screen.
 
 ## Accessibility (WCAG 2.2 AA)
 - Every control has an accessible name and a visible `:focus-visible` ring. Use landmarks (`<header>`, `<nav>`, `<main>`).

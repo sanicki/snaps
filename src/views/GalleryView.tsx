@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { downloadBlob, encodeAs, exportFileName, formatBytes, shareOrDownload, type ExportFormat } from '../gallery/export.ts';
+import { useDownloadFormat } from '../state/preferences.ts';
 import { routeHref } from '../router.ts';
 import { hasUnsavedScan, openSavedScan } from '../state/session.ts';
-import { deleteScan, listScans, loadScanImage, saveScan, storageInfo, type StorageInfo } from '../storage/gallery.ts';
+import { deleteScan, listScans, loadScanImage, saveScan } from '../storage/gallery.ts';
 import type { GalleryMeta } from '../storage/schema.ts';
 import { announce } from '../ui/announcer.ts';
 import { Dialog } from '../ui/Dialog.tsx';
@@ -31,7 +32,7 @@ function useThumbnailUrls(items: readonly GalleryMeta[]): ReadonlyMap<string, st
 
 export function GalleryView({ focusTitle }: { readonly focusTitle: boolean }) {
   const [items, setItems] = useState<GalleryMeta[] | undefined>();
-  const [storage, setStorage] = useState<StorageInfo | undefined>();
+  const [unsaved, setUnsaved] = useState(false);
   const [selected, setSelected] = useState<GalleryMeta | undefined>();
   const [confirming, setConfirming] = useState<GalleryMeta | undefined>();
   // A saved scan to open in Review once the user agrees to drop the unsaved one there.
@@ -39,9 +40,9 @@ export function GalleryView({ focusTitle }: { readonly focusTitle: boolean }) {
   const thumbs = useThumbnailUrls(items ?? []);
 
   const refresh = useCallback(async () => {
-    const [list, info] = await Promise.all([listScans(), storageInfo()]);
+    const [list, hasUnsaved] = await Promise.all([listScans(), hasUnsavedScan()]);
     setItems(list);
-    setStorage(info);
+    setUnsaved(hasUnsaved);
   }, []);
 
   useEffect(() => {
@@ -87,6 +88,16 @@ export function GalleryView({ focusTitle }: { readonly focusTitle: boolean }) {
         <ViewTitle focusOnMount={focusTitle}>Gallery</ViewTitle>
       </div>
 
+      {unsaved && (
+        <div class="card card-filled continue-card">
+          <p class="body-medium">You have a scan in Review that isn't saved yet.</p>
+          <a class="btn btn-tonal state-layer" href={routeHref('review')}>
+            <Icon name="cropRotate" />
+            Continue
+          </a>
+        </div>
+      )}
+
       {items === undefined ? (
         <p class="body-medium on-surface-variant">Loading scans…</p>
       ) : items.length === 0 ? (
@@ -111,7 +122,6 @@ export function GalleryView({ focusTitle }: { readonly focusTitle: boolean }) {
                 type="button"
                 class="gallery-item state-layer"
                 aria-label={`${scanLabel(meta)}, ${String(meta.width)} by ${String(meta.height)}`}
-                title="Open to edit, share or delete"
                 data-testid="gallery-item"
                 onClick={() => {
                   setSelected(meta);
@@ -126,25 +136,6 @@ export function GalleryView({ focusTitle }: { readonly focusTitle: boolean }) {
         </>
       )}
 
-      <aside class="card card-filled storage-card" aria-labelledby="storage-note-title">
-        <h2 id="storage-note-title" class="title-small">
-          About storage
-        </h2>
-        <p class="body-medium on-surface-variant" data-testid="storage-estimate">
-          {storage?.usage !== undefined
-            ? `This app is using ${formatBytes(storage.usage)}${storage.quota ? ` of ${formatBytes(storage.quota)} available` : ''} on this device.`
-            : 'Scans are stored on this device.'}{' '}
-          {storage?.persisted === true
-            ? 'Your browser keeps this storage unless you clear it.'
-            : storage?.persisted === false
-              ? 'Your browser may clear this storage when space runs low.'
-              : ''}
-        </p>
-        <p class="body-medium on-surface-variant">
-          Scans never leave your device. On iPhone and iPad, Safari may clear saved scans after a while unless you add
-          this app to your Home Screen.
-        </p>
-      </aside>
 
       <ScanDialog
         meta={selected}
@@ -247,6 +238,7 @@ function ScanDialog({ meta, onClose, onDelete, onEdit }: ScanDialogProps) {
   const [url, setUrl] = useState<string | undefined>();
   const image = useRef<Blob | undefined>(undefined);
   const [busy, setBusy] = useState(false);
+  const format = useDownloadFormat();
 
   useEffect(() => {
     image.current = undefined;
@@ -289,66 +281,74 @@ function ScanDialog({ meta, onClose, onDelete, onEdit }: ScanDialogProps) {
   };
 
   return (
-    <Dialog open={meta !== undefined} onClose={onClose} labelledBy="scan-dialog-title" class="dialog--scan" testId="scan-dialog">
+    <Dialog
+      open={meta !== undefined}
+      onClose={onClose}
+      labelledBy="scan-dialog-title"
+      describedBy="scan-dialog-details"
+      class="dialog--fullscreen"
+      testId="scan-dialog"
+    >
       {meta && (
         <>
-          <h2 id="scan-dialog-title" class="headline-small">
-            {scanLabel(meta)}
-          </h2>
-          <div class="scan-dialog__image">
+          <div class="viewer__header">
+            <button type="button" class="icon-btn state-layer" aria-label="Close" onClick={onClose}>
+              <Icon name="arrowBack" />
+            </button>
+            <div class="viewer__title">
+              <h2 id="scan-dialog-title" class="title-medium">
+                {scanLabel(meta)}
+              </h2>
+              <p id="scan-dialog-details" class="body-small on-surface-variant">
+                {String(meta.width)}×{String(meta.height)} · {formatBytes(meta.bytes)} · {String(meta.frameCount)} frames
+              </p>
+            </div>
+          </div>
+          <div class="viewer__image">
             {url ? (
               <img src={url} alt={scanLabel(meta)} width={meta.width} height={meta.height} />
             ) : (
               <p class="body-medium on-surface-variant">Loading…</p>
             )}
           </div>
-          <p class="body-small on-surface-variant">
-            {String(meta.width)}×{String(meta.height)} · {formatBytes(meta.bytes)} · {String(meta.frameCount)} frames
-          </p>
-          <div class="dialog__actions dialog__actions--wrap">
+          <div class="viewer__actions">
             {meta.editable === true && (
               <button
                 type="button"
-                class="btn btn-filled state-layer"
+                class="tool-btn state-layer"
                 onClick={() => {
                   onEdit(meta);
                 }}
               >
                 <Icon name="edit" />
-                Edit
+                <span class="label-medium">Edit</span>
               </button>
             )}
-            <button
-              type="button"
-              class={`btn ${meta.editable === true ? 'btn-tonal' : 'btn-filled'} state-layer`}
-              aria-disabled={!url || busy}
-              onClick={() => void exportAs('png', true)}
-            >
+            <button type="button" class="tool-btn state-layer" aria-disabled={!url || busy} onClick={() => void exportAs('png', true)}>
               <Icon name="share" />
-              Share
+              <span class="label-medium">Share</span>
             </button>
             <button
               type="button"
-              class="btn btn-outlined btn-outlined-danger state-layer"
+              class="tool-btn state-layer"
+              aria-disabled={!url || busy}
+              aria-label={`Download ${format === 'png' ? 'PNG' : 'JPEG'}`}
+              onClick={() => void exportAs(format, false)}
+            >
+              <Icon name="download" />
+              <span class="label-medium" aria-hidden="true">
+                Download
+              </span>
+            </button>
+            <button
+              type="button"
+              class="tool-btn tool-btn--danger state-layer"
               onClick={() => {
                 onDelete(meta);
               }}
             >
               <Icon name="delete" />
-              Delete
-            </button>
-          </div>
-          <div class="dialog__actions dialog__actions--wrap">
-            <button type="button" class="btn btn-text state-layer" aria-disabled={!url || busy} onClick={() => void exportAs('png', false)}>
-              <Icon name="download" />
-              Download PNG
-            </button>
-            <button type="button" class="btn btn-text state-layer" aria-disabled={!url || busy} onClick={() => void exportAs('jpeg', false)}>
-              <Icon name="download" />
-              Download JPEG
-            </button>
-            <button type="button" class="btn btn-text state-layer" onClick={onClose}>
-              Close
+              <span class="label-medium">Delete</span>
             </button>
           </div>
         </>

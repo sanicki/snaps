@@ -3,12 +3,14 @@ import { expect, test, type Page } from '@playwright/test';
 // Runs in the "camera" project (Chrome's fake camera). Every interaction
 // below is a key press: no clicks, taps or drags.
 
-/** Accessible-ish name of the focused element: aria-label, else its text. */
+/** Accessible-ish name of the focused element: aria-label, its label, else its text. */
 function focusedName(page: Page): Promise<string> {
   return page.evaluate(() => {
     const el = document.activeElement;
     if (!el || el === document.body) return '';
-    return (el.getAttribute('aria-label') ?? el.textContent).trim().replace(/\s+/g, ' ');
+    // A form control is named by its label.
+    const label = el instanceof HTMLInputElement ? el.labels?.[0]?.textContent : undefined;
+    return (el.getAttribute('aria-label') ?? label ?? el.textContent).trim().replace(/\s+/g, ' ');
   });
 }
 
@@ -32,10 +34,15 @@ test('keyboard only: capture, adjust every corner, save and export', async ({ pa
   await expect(page.getByTestId('cv-status')).toHaveAttribute('data-state', 'ready', { timeout: 30_000 });
   await expect(page.getByTestId('camera-video')).toHaveJSProperty('readyState', 4, { timeout: 15_000 });
 
-  // Turn auto-capture off so every frame comes from the capture button.
+  // Turn auto-capture off in settings so every frame comes from the capture button.
+  await tabTo(page, /^Settings$/);
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('settings')).toBeVisible();
   await tabTo(page, /^Auto-capture$/);
   await page.keyboard.press('Space');
   await expect(page.getByRole('switch', { name: 'Auto-capture' })).toHaveAttribute('aria-checked', 'false');
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('settings')).toBeHidden();
 
   // Capture with the manual button until three frames are in.
   await tabTo(page, /^Capture frame/);
@@ -48,6 +55,11 @@ test('keyboard only: capture, adjust every corner, save and export', async ({ pa
   await tabTo(page, /^Finish$/);
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/#\/review$/, { timeout: 60_000 });
+  await expect(page.getByTestId('review-result')).toBeVisible({ timeout: 30_000 });
+
+  // Show the corner handles.
+  await tabTo(page, /^Corners$/);
+  await page.keyboard.press('Enter');
 
   // Adjust each corner: 2px left, 10px up (Shift+arrow), then check its position.
   for (const name of ['Top-left corner', 'Top-right corner', 'Bottom-right corner', 'Bottom-left corner']) {
@@ -67,15 +79,21 @@ test('keyboard only: capture, adjust every corner, save and export', async ({ pa
     );
   }
 
-  await tabTo(page, /^Before and after comparison$/);
-  await page.keyboard.press('ArrowLeft');
-  await expect(page.getByRole('slider', { name: 'Before and after comparison' })).toHaveAttribute('aria-valuenow', '45');
+  await tabTo(page, /^Done$/);
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('review-result')).toBeVisible();
+
+  await tabTo(page, /^Show original$/);
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('button', { name: 'Show original' })).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Space');
 
   await tabTo(page, /^Rotate right$/);
   await page.keyboard.press('Enter');
-  await tabTo(page, /^Enhance contrast$/);
-  await page.keyboard.press('Space');
-  await expect(page.getByRole('switch', { name: 'Enhance contrast' })).toHaveAttribute('aria-checked', 'true');
+  // The Enhance radios: arrow keys move between Off, Auto and Strong.
+  await tabTo(page, /^Auto$/);
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('radio', { name: 'Strong' })).toBeChecked();
   await expect(page.getByText('Updating…')).toHaveCount(0, { timeout: 15_000 });
 
   await tabTo(page, /^Save to gallery$/);
@@ -101,15 +119,11 @@ test('keyboard only: capture, adjust every corner, save and export', async ({ pa
   const dialog = page.getByTestId('scan-dialog');
   await expect(dialog.getByRole('img')).toBeVisible();
 
-  for (const [name, ext] of [
-    ['Download PNG', 'png'],
-    ['Download JPEG', 'jpg'],
-  ] as const) {
-    await tabTo(page, new RegExp(`^${name}$`));
-    const download = page.waitForEvent('download');
-    await page.keyboard.press('Enter');
-    expect((await download).suggestedFilename()).toMatch(new RegExp(`\\.${ext}$`));
-  }
+  // Downloads use the format from settings (JPEG unless changed).
+  await tabTo(page, /^Download JPEG$/);
+  const download = page.waitForEvent('download');
+  await page.keyboard.press('Enter');
+  expect((await download).suggestedFilename()).toMatch(/\.jpg$/);
 
   // Escape closes the dialog and focus returns to the scan.
   await page.keyboard.press('Escape');

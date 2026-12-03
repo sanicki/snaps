@@ -182,5 +182,22 @@ The user's raw frames (a dark print, about 14% of the photo, on a wood table) sh
 - **Edit** reopens a scan through the same path as restoring a draft (`load-result` into the worker). The draft records which scan is being edited, so a reload keeps it. Saving then updates that scan in place, keeping its date. A new scan also switches to "Save changes" after its first save, so saving twice doesn't create a duplicate. Retake becomes Close for a reopened scan, and leaves the saved scan alone.
 - If Review holds an unsaved scan, Edit asks before discarding it.
 - Scans saved earlier have no source; Edit isn't shown for them.
-- **Delete was only reachable from the scan dialog**, among five same-weight buttons. The dialog now leads with Edit, Share and Delete, with the downloads as smaller text buttons, and the grid says "Tap a scan to edit, share or delete it." The larger gallery redesign (full-screen viewer) is part of the pending mobile UI simplification.
+- **Delete was only reachable from the scan dialog**, among five same-weight buttons. The dialog now leads with Edit, Share and Delete, with the downloads as smaller text buttons, and the grid says "Tap a scan to edit, share or delete it." The full-screen viewer came later, with the mobile UI simplification below.
 
+
+## Mobile UI simplification
+
+Ten changes from a design-simplicity review of the phone screens:
+
+1. **Full-screen camera.** The capture view drops the top app bar and fills the screen above the navigation bar. The instruction, frame dots and settings button sit on the top scrim; Undo, the capture button and Finish on the bottom scrim.
+2. **One settings panel.** Auto-capture, lens, detail, theme, download format, storage and diagnostics moved into one dialog behind a gear button, shown on every view. The camera settings appear only when it's opened from the camera. The theme toggle (a single cycling button) became three radios, which say what each choice is.
+3. **One progress indicator.** Five dots (filled per captured frame) replace the "Frame X of 5" text and the progress bar; the text stays for screen readers.
+4. **The photo once in Review.** The result and a before/after slider showed the same photo twice. Review now shows one image: the result, or frame 1 with the corner handles in Corners mode. Holding the photo (or the Original toggle, for keyboard and switch users) shows frame 1. Review starts in Corners mode if the edges weren't found, since the corners then need fixing.
+5. **Retake and Save pinned** to the bottom of Review. The photo is limited to about half the screen height so the notes, tools and Enhance fit above the bar on a phone.
+6. **Fewer controls.** One Rotate (right; four presses go all the way round) instead of two. Enhance is one Off/Auto/Strong control instead of two switches (Strong is auto levels plus CLAHE). The debug export moved to the settings' Diagnostics. The corner help text is for screen readers; the visible note is one line.
+7. **No sideways scroll.** Review overflowed by 10 px: the corner handles on the image edges stuck out. The corner editor now has half a handle of padding on each side.
+8. **Full-screen gallery viewer** with a back button and four actions (Edit, Share, Download, Delete). The download format is a setting, so the viewer doesn't need two download buttons. Scans now fill the viewer whatever their pixel size.
+9. **Storage notice moved to settings.** It was a card on every gallery visit.
+10. **Two tabs: Scan and Gallery.** Review isn't a destination on its own: it opens after a capture or from Edit, has a back button (to the gallery for a saved scan, else to the camera) and hides the navigation bar. A scan left in Review unsaved can be continued from a "Continue unsaved scan" button on the camera and a card in the gallery.
+
+- **Settings over the camera-state panel.** The top scrim is above the "Allow camera access" and processing panels, so settings stay reachable without a camera (found by the forced-theme a11y test).

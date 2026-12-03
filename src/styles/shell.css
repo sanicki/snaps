@@ -36,6 +36,28 @@
   padding: var(--space-2);
 }
 
+/* Full-screen camera: no top bar, no padding, exactly one screen tall. */
+.app--capture {
+  grid-template-areas:
+    'main'
+    'nav';
+  grid-template-rows: 1fr auto;
+  height: 100dvh;
+  min-height: 0;
+}
+
+.app--capture .app-main {
+  min-height: 0;
+  padding: 0;
+}
+
+/* Review fills the screen so its action bar sits at the bottom. */
+.app--review .app-main {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 0;
+}
+
 .app-main:focus {
   outline: none;
 }
@@ -139,5 +161,14 @@
 
   .app-main {
     padding: var(--space-3);
+  }
+
+  .app--capture {
+    grid-template-areas: 'nav main';
+    grid-template-rows: 1fr;
+  }
+
+  .app--capture .app-main {
+    padding: 0;
   }
 }

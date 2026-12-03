@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { frameQuad, type Quad } from '../cv/geometry.ts';
 import type { Rotation } from '../cv/protocol.ts';
 import { CvError, getCvClient, type RenderOptions, type RenderedImage } from '../lib/cv-client.ts';
-import { CompareSlider } from '../review/CompareSlider.tsx';
 import { CornerEditor } from '../review/CornerEditor.tsx';
 import { routeHref } from '../router.ts';
 import { currentSource, discardScan, markSaved, reloadIntoWorker, restoreDraft, updateEdits, useScanResult, type ScanResult } from '../state/session.ts';
@@ -13,7 +12,6 @@ import { announce } from '../ui/announcer.ts';
 import { Icon } from '../ui/Icon.tsx';
 import { showSnackbar } from '../ui/snackbar.ts';
 import { ViewTitle } from './ViewTitle.tsx';
-import { DebugExport } from '../ui/DebugExport.tsx';
 import { LOW_RESOLUTION_PIXELS } from '../camera/grab.ts';
 import { getCaptureLog } from '../state/capture-log.ts';
 
@@ -28,6 +26,21 @@ export function rejectedNote(result: ScanResult): string | undefined {
   if (last === undefined) return undefined;
   const list = names.length === 0 ? `Frame ${last}` : `Frames ${names.join(', ')} and ${last}`;
   return `${list} couldn't be aligned and ${names.length === 0 ? 'was' : 'were'} left out.`;
+}
+
+const ENHANCE_LEVELS = ['off', 'auto', 'strong'] as const;
+type EnhanceLevel = (typeof ENHANCE_LEVELS)[number];
+const ENHANCE_LABELS: Record<EnhanceLevel, string> = { off: 'Off', auto: 'Auto', strong: 'Strong' };
+/** Auto is auto levels; Strong adds CLAHE local contrast. */
+const ENHANCE_EDITS: Record<EnhanceLevel, Pick<Edits, 'autoLevels' | 'clahe'>> = {
+  off: { autoLevels: false, clahe: false },
+  auto: { autoLevels: true, clahe: false },
+  strong: { autoLevels: true, clahe: true },
+};
+
+export function enhanceLevel(edits: Pick<Edits, 'autoLevels' | 'clahe'>): EnhanceLevel {
+  if (edits.clahe) return 'strong';
+  return (edits.autoLevels ?? true) ? 'auto' : 'off';
 }
 
 /** Renders through the worker, reloading the stored draft once if the worker lost the result. */
@@ -82,7 +95,10 @@ export function ReviewView({ focusTitle }: { readonly focusTitle: boolean }) {
   return (
     <section class="view view--review" aria-labelledby="review-title">
       <div id="review-title">
-        <ViewTitle focusOnMount={focusTitle}>Review and adjust</ViewTitle>
+        {/* The top app bar shows "Review". */}
+        <ViewTitle focusOnMount={focusTitle} hidden>
+          Review
+        </ViewTitle>
       </div>
       {result ? (
         <ReviewEditor key={`${result.scanId ?? 'new'}-${String(result.info.durationMs)}-${String(result.info.width)}`} result={result} />
@@ -121,6 +137,12 @@ function ReviewEditor({ result }: { readonly result: ScanResult }) {
   // saving again updates it.
   const [savedId, setSavedId] = useState(result.scanId);
   const [error, setError] = useState<string | undefined>();
+  // One image area: the result, or the full frame with corner handles.
+  // Start on the corners when the edges weren't found.
+  const [mode, setMode] = useState<'result' | 'corners'>(info.cornersDetected ? 'result' : 'corners');
+  // The original (frame 1) instead of the result: toggled, or while held.
+  const [showOriginal, setShowOriginal] = useState(false);
+  const [holding, setHolding] = useState(false);
   const generation = useRef(0);
 
   // The full frame for the corner editor, once per scan.
@@ -248,39 +270,17 @@ function ReviewEditor({ result }: { readonly result: ScanResult }) {
   const note = rejectedNote(result);
   const firstFrame = getCaptureLog().frames[0];
   // The capture log describes the latest capture, not a reopened saved scan.
-  const lowResolution = result.scanId === undefined && firstFrame !== undefined && firstFrame.width * firstFrame.height < LOW_RESOLUTION_PIXELS;
+  const lowResolution =
+    result.scanId === undefined && firstFrame !== undefined && firstFrame.width * firstFrame.height < LOW_RESOLUTION_PIXELS;
+  const enhance = enhanceLevel(edits);
+  const original = showOriginal || holding;
+  const shownUrl = original ? beforeUrl : afterUrl;
+
   return (
     <>
-      {lowResolution && (
-        <p class="card card-filled body-medium" data-testid="low-resolution">
-          This browser captured only {String(firstFrame.width)}×{String(firstFrame.height)} (
-          {(firstFrame.width * firstFrame.height / 1e6).toFixed(1)} MP
-          {firstFrame.method === 'video-frame' ? ' video frames' : ''}), so the scan will be soft. Chrome on
-          Android can take full-resolution photos.
-        </p>
-      )}
-      {note && (
-        <p class="card card-filled body-medium" data-testid="rejected-note">
-          {note}
-        </p>
-      )}
-      {!info.cornersDetected && (
-        <p class="card card-filled body-medium">
-          The photo's edges weren't found automatically. Drag the corners onto them.
-        </p>
-      )}
-      {error && (
-        <p class="card card-filled body-medium" role="alert">
-          {error}
-        </p>
-      )}
-
-      <div class="review-layout">
-        <section class="review-panel" aria-labelledby="corners-title">
-          <h2 id="corners-title" class="title-medium">
-            Corners
-          </h2>
-          {editUrl ? (
+      <div class="review-stage" aria-busy={updating}>
+        {mode === 'corners' ? (
+          editUrl ? (
             <CornerEditor
               imageUrl={editUrl}
               width={info.width}
@@ -292,73 +292,132 @@ function ReviewEditor({ result }: { readonly result: ScanResult }) {
             />
           ) : (
             <p class="body-medium on-surface-variant">Preparing…</p>
-          )}
-        </section>
+          )
+        ) : shownUrl && previewSize ? (
+          <figure
+            class="review-result"
+            style={{ '--aspect': String(previewSize.width / previewSize.height) }}
+            onPointerDown={(e) => {
+              if (e.button === 0) setHolding(true);
+            }}
+            onPointerUp={() => {
+              setHolding(false);
+            }}
+            onPointerCancel={() => {
+              setHolding(false);
+            }}
+            onPointerLeave={() => {
+              setHolding(false);
+            }}
+            onContextMenu={(e) => {
+              e.preventDefault(); // long press shows the original, not the image menu
+            }}
+          >
+            <img
+              src={shownUrl}
+              width={previewSize.width}
+              height={previewSize.height}
+              alt={original ? 'The original first frame, before glare removal' : 'The scan, cropped and glare-free'}
+              data-testid="review-result"
+              draggable={false}
+            />
+            {original && <span class="review-result__tag label-medium">Original</span>}
+          </figure>
+        ) : (
+          <p class="body-medium on-surface-variant">Preparing preview…</p>
+        )}
+      </div>
 
-        <section class="review-panel" aria-labelledby="compare-title" aria-busy={updating}>
-          <h2 id="compare-title" class="title-medium">
-            Result
-          </h2>
-          {beforeUrl && afterUrl && previewSize ? (
-            <CompareSlider beforeUrl={beforeUrl} afterUrl={afterUrl} width={previewSize.width} height={previewSize.height} />
-          ) : (
-            <p class="body-medium on-surface-variant">Preparing preview…</p>
-          )}
-          <p class="body-small on-surface-variant">
-            Blended from {String(info.accepted.length)} of {String(info.frameCount)} frames at {String(info.width)}×
-            {String(info.height)}
-            {updating ? ' · Updating…' : ''}
+      <div class="review-notes body-small on-surface-variant">
+        <p>
+          {mode === 'corners'
+            ? 'Drag the corners to the photo\'s edges.'
+            : `Glare-free from ${String(info.accepted.length)} of ${String(info.frameCount)} frames. Hold the photo to see the original.`}
+          {updating ? ' Updating…' : ''}
+        </p>
+        {note && <p data-testid="rejected-note">{note}</p>}
+        {!info.cornersDetected && <p>The photo's edges weren't found automatically.</p>}
+        {lowResolution && (
+          <p data-testid="low-resolution">
+            Captured at only {String(firstFrame.width)}×{String(firstFrame.height)} (
+            {((firstFrame.width * firstFrame.height) / 1e6).toFixed(1)} MP
+            {firstFrame.method === 'video-frame' ? ', video frames' : ''}), so the scan will be soft.
           </p>
-        </section>
+        )}
+        {error && (
+          <p class="review-notes__error" role="alert">
+            {error}
+          </p>
+        )}
       </div>
 
-      <div class="review-toolbar" role="group" aria-label="Adjust and save">
-        <button type="button" class="btn btn-tonal state-layer" onClick={() => {
-          rotate(-90);
-        }}>
-          <Icon name="rotateLeft" />
-          Rotate left
+      <div class="review-tools" role="group" aria-label="Adjust">
+        <button
+          type="button"
+          class="tool-btn state-layer"
+          aria-pressed={mode === 'corners'}
+          onClick={() => {
+            const next = mode === 'corners' ? 'result' : 'corners';
+            setMode(next);
+            announce(next === 'corners' ? 'Adjusting corners' : 'Showing the result');
+          }}
+        >
+          <Icon name={mode === 'corners' ? 'check' : 'cropRotate'} />
+          <span class="label-medium">{mode === 'corners' ? 'Done' : 'Corners'}</span>
         </button>
-        <button type="button" class="btn btn-tonal state-layer" onClick={() => {
-          rotate(90);
-        }}>
+        <button
+          type="button"
+          class="tool-btn state-layer"
+          aria-label="Rotate right"
+          onClick={() => {
+            rotate(90);
+          }}
+        >
           <Icon name="rotateRight" />
-          Rotate right
+          <span class="label-medium" aria-hidden="true">
+            Rotate
+          </span>
         </button>
         <button
           type="button"
-          role="switch"
-          class="switch state-layer"
-          aria-checked={edits.autoLevels ?? true}
+          class="tool-btn state-layer"
+          aria-pressed={showOriginal}
+          aria-label="Show original"
+          disabled={mode === 'corners'}
           onClick={() => {
-            const on = !(edits.autoLevels ?? true);
-            setEdits({ ...edits, autoLevels: on });
-            announce(on ? 'Auto levels on' : 'Auto levels off');
+            setShowOriginal(!showOriginal);
           }}
         >
-          <span class="switch__track" aria-hidden="true">
-            <span class="switch__thumb" />
+          <Icon name="contrast" />
+          <span class="label-medium" aria-hidden="true">
+            Original
           </span>
-          <span class="label-large">Auto levels</span>
-        </button>
-        <button
-          type="button"
-          role="switch"
-          class="switch state-layer"
-          aria-checked={edits.clahe}
-          onClick={() => {
-            setEdits({ ...edits, clahe: !edits.clahe });
-            announce(edits.clahe ? 'Contrast enhancement off' : 'Contrast enhancement on');
-          }}
-        >
-          <span class="switch__track" aria-hidden="true">
-            <span class="switch__thumb" />
-          </span>
-          <span class="label-large">Enhance contrast</span>
         </button>
       </div>
-      <DebugExport />
-      <div class="review-actions">
+
+      <fieldset class="segmented" aria-describedby="enhance-hint">
+        <legend class="label-large">Enhance</legend>
+        {ENHANCE_LEVELS.map((level) => (
+          <label key={level} class="segmented__option state-layer">
+            <input
+              type="radio"
+              name="enhance"
+              value={level}
+              checked={enhance === level}
+              onChange={() => {
+                setEdits({ ...edits, ...ENHANCE_EDITS[level] });
+                announce(`Enhance: ${ENHANCE_LABELS[level]}`);
+              }}
+            />
+            <span class="label-large">{ENHANCE_LABELS[level]}</span>
+          </label>
+        ))}
+        <span id="enhance-hint" class="visually-hidden">
+          Auto stretches brightness and contrast; Strong also brings out detail in flat areas.
+        </span>
+      </fieldset>
+
+      <div class="review-bar">
         <button
           type="button"
           class="btn btn-outlined state-layer"
@@ -373,12 +432,7 @@ function ReviewEditor({ result }: { readonly result: ScanResult }) {
           <Icon name={result.scanId ? 'close' : 'refresh'} />
           {result.scanId ? 'Close' : 'Retake'}
         </button>
-        <button
-          type="button"
-          class="btn btn-filled state-layer"
-          aria-disabled={saving}
-          onClick={() => void save()}
-        >
+        <button type="button" class="btn btn-filled state-layer" aria-disabled={saving} onClick={() => void save()}>
           <Icon name="save" />
           {saving ? 'Saving…' : savedId ? 'Save changes' : 'Save to gallery'}
         </button>

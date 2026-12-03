@@ -1,25 +1,13 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { lensLabel } from '../camera/devices.ts';
-import { CaptureController, WORKING_EDGES, type CaptureState } from '../capture/controller.ts';
+import { CaptureController, type CaptureState } from '../capture/controller.ts';
 import { canFinish, isComplete, MIN_FRAMES, TOTAL_FRAMES } from '../capture/guidance.ts';
 import { drawOverlay } from '../capture/overlay.ts';
 import { getCvClient, type CvLoadState } from '../lib/cv-client.ts';
+import { routeHref } from '../router.ts';
+import { hasUnsavedScan } from '../state/session.ts';
 import { Icon } from '../ui/Icon.tsx';
+import { describeEngine, SettingsButton } from '../ui/Settings.tsx';
 import { ViewTitle } from './ViewTitle.tsx';
-import { DebugExport } from '../ui/DebugExport.tsx';
-
-function describeEngine(state: CvLoadState): string {
-  switch (state.status) {
-    case 'loading':
-      return state.phase === 'download'
-        ? `Downloading image engine… ${String(Math.round(state.fraction * 100))}%`
-        : 'Starting image engine…';
-    case 'ready':
-      return `Image engine ready (OpenCV ${state.opencvVersion})`;
-    case 'error':
-      return `Image engine failed to load: ${state.message}`;
-  }
-}
 
 /** Capture view: live camera, outline overlay, guidance and capture controls. */
 export function CaptureView({ focusTitle }: { readonly focusTitle: boolean }) {
@@ -29,7 +17,14 @@ export function CaptureView({ focusTitle }: { readonly focusTitle: boolean }) {
   const [state, setState] = useState<CaptureState | undefined>();
   const [engine, setEngine] = useState<CvLoadState>(() => getCvClient().state);
 
+  const [unsaved, setUnsaved] = useState(false);
+
   useEffect(() => getCvClient().subscribe(setEngine), []);
+
+  // A scan left in Review without saving can be continued from here.
+  useEffect(() => {
+    void hasUnsavedScan().then(setUnsaved);
+  }, []);
 
   useEffect(() => {
     const controller = new CaptureController();
@@ -75,7 +70,9 @@ export function CaptureView({ focusTitle }: { readonly focusTitle: boolean }) {
   return (
     <section class="view view--capture" aria-labelledby="capture-title">
       <div id="capture-title">
-        <ViewTitle focusOnMount={focusTitle}>Capture</ViewTitle>
+        <ViewTitle focusOnMount={focusTitle} hidden>
+          Scan
+        </ViewTitle>
       </div>
 
       <div class="viewfinder">
@@ -91,19 +88,28 @@ export function CaptureView({ focusTitle }: { readonly focusTitle: boolean }) {
         <canvas ref={canvasRef} class="viewfinder__canvas" aria-hidden="true" />
 
         <div class="viewfinder__overlay viewfinder__overlay--top">
-          <p class="body-medium" data-testid="capture-instruction">
-            {engine.status === 'ready' ? state?.instruction : describeEngine(engine)}
-          </p>
-          <p class="label-large" data-testid="frame-count">
-            Frame {String(Math.min(frames + 1, TOTAL_FRAMES))} of {String(TOTAL_FRAMES)}
-            <span class="frame-dots" aria-hidden="true">
+          <div class="capture-guide">
+            <p class="body-large" data-testid="capture-instruction">
+              {engine.status === 'ready' ? state?.instruction : describeEngine(engine)}
+            </p>
+            <p class="frame-dots" data-testid="frame-count">
               {Array.from({ length: TOTAL_FRAMES }, (_, i) => (
-                <span key={i} class={i < frames ? 'frame-dot frame-dot--done' : 'frame-dot'} />
+                <span key={i} aria-hidden="true" class={i < frames ? 'frame-dot frame-dot--done' : 'frame-dot'} />
               ))}
-            </span>
-            <span class="visually-hidden">, {String(frames)} captured</span>
-          </p>
+              <span class="visually-hidden">
+                Frame {String(Math.min(frames + 1, TOTAL_FRAMES))} of {String(TOTAL_FRAMES)}, {String(frames)} captured
+              </span>
+            </p>
+          </div>
+          <SettingsButton capture={{ state, controller: controllerRef.current }} onScrim />
         </div>
+
+        {unsaved && frames === 0 && !state?.processing && (
+          <a class="btn btn-on-scrim state-layer capture-continue" href={routeHref('review')}>
+            <Icon name="cropRotate" />
+            Continue unsaved scan
+          </a>
+        )}
 
         {state && !live && (
           <div class="viewfinder__center">
@@ -137,6 +143,20 @@ export function CaptureView({ focusTitle }: { readonly focusTitle: boolean }) {
               value={state.processing.fraction}
               aria-label="Glare removal progress"
             />
+          </div>
+        )}
+
+        {state?.error && live && (
+          <div class="capture-error" role="alert">
+            <p class="body-medium">{state.error}</p>
+            <button
+              type="button"
+              class="icon-btn icon-btn--on-scrim state-layer"
+              aria-label="Dismiss message"
+              onClick={() => controller?.dismissError()}
+            >
+              <Icon name="close" />
+            </button>
           </div>
         )}
 
@@ -180,91 +200,6 @@ export function CaptureView({ focusTitle }: { readonly focusTitle: boolean }) {
             Needs at least {String(MIN_FRAMES)} frames.
           </span>
         </div>
-      </div>
-
-      {state?.error && live && (
-        <div class="card card-filled banner" role="alert">
-          <p class="body-medium">{state.error}</p>
-          <button
-            type="button"
-            class="icon-btn state-layer"
-            aria-label="Dismiss message"
-            onClick={() => controller?.dismissError()}
-          >
-            <Icon name="close" />
-          </button>
-        </div>
-      )}
-
-      <div class="capture-settings">
-        {state && state.cameras.length > 1 && (
-          <label class="field">
-            <span class="label-large">Lens</span>
-            <select
-              class="field__select"
-              value={state.deviceId}
-              disabled={frames > 0}
-              aria-describedby={frames > 0 ? 'lens-locked' : undefined}
-              onChange={(e) => void controller?.selectLens(e.currentTarget.value)}
-            >
-              {state.cameras.map((c, i) => (
-                <option key={c.deviceId} value={c.deviceId}>
-                  {lensLabel(c, i)}
-                </option>
-              ))}
-            </select>
-            {frames > 0 && (
-              <span id="lens-locked" class="body-small on-surface-variant">
-                The lens can't change during a scan.
-              </span>
-            )}
-          </label>
-        )}
-        <button
-          type="button"
-          role="switch"
-          class="switch state-layer"
-          aria-checked={state?.autoCapture ?? true}
-          data-testid="auto-capture"
-          onClick={() => controller?.setAutoCapture(!(state?.autoCapture ?? true))}
-        >
-          <span class="switch__track" aria-hidden="true">
-            <span class="switch__thumb" />
-          </span>
-          <span class="label-large">Auto-capture</span>
-        </button>
-        <label class="field">
-          <span class="label-large">Detail</span>
-          <select
-            class="field__select"
-            value={String(state?.workingEdge ?? WORKING_EDGES[0])}
-            disabled={state?.processing !== undefined}
-            aria-describedby="detail-hint"
-            onChange={(e) => controller?.setWorkingEdge(Number(e.currentTarget.value))}
-          >
-            <option value={String(WORKING_EDGES[0])}>Standard ({String(WORKING_EDGES[0])} px)</option>
-            <option value={String(WORKING_EDGES[1])}>High ({String(WORKING_EDGES[1])} px)</option>
-          </select>
-          <span id="detail-hint" class="body-small on-surface-variant">
-            High uses more memory and may fail on older phones.
-          </span>
-        </label>
-        <details class="debug-panel">
-          <summary class="label-large">Camera details</summary>
-          <dl class="body-small">
-            <dt>Stream</dt>
-            <dd data-testid="debug-stream">{state?.debug.stream ?? '–'}</dd>
-            <dt>Last capture</dt>
-            <dd data-testid="debug-capture">{state?.debug.lastCapture ?? '–'}</dd>
-            <dt>Detection</dt>
-            <dd>{String(state?.debug.detectFps ?? 0)} fps</dd>
-            <dt>Engine</dt>
-            <dd data-testid="cv-status" data-state={engine.status}>
-              {describeEngine(engine)}
-            </dd>
-          </dl>
-          {frames > 0 && <DebugExport label="Raw frames" />}
-        </details>
       </div>
     </section>
   );

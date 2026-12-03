@@ -29,6 +29,8 @@ const ICONS = [
   'download',
   'delete',
   'edit',
+  'settings',
+  'arrow_back',
 ];
 
 const pkgDir = process.argv[2];
