@@ -224,3 +224,9 @@ Changed at the user's request after the Save to Photos round:
 - **Hint: "Tap a scan to save, share, edit, or delete".**
 - **"My Scans" is title case** everywhere (tab, heading, buttons), as the name of a place.
 - **Long-press:** the browser's image menu (save image, copy, search) is suppressed on every image (`contextmenu` cancelled, `-webkit-touch-callout: none`). On a My Scans thumbnail a long-press opens the scan instead, which has the app's own Save, Share, Edit and Delete. A custom long-press menu would duplicate the viewer. Not yet checked on iOS, where the callout comes from `-webkit-touch-callout`.
+
+## Fix: the camera view scrolled on a Galaxy Z Flip7
+
+- On the user's Flip7 (installed app), the full-screen camera was taller than the screen: it scrolled, and the sticky navigation bar covered the capture button until scrolled. The layout used `100dvh`, which there came out taller than the visible area. Emulated phones at the same sizes didn't reproduce it, so the cause is the device's viewport units, likely with edge-to-edge Android and the `viewport-fit=cover` meta.
+- Full-screen layouts now use `--app-height`, set from `window.innerHeight` (and updated on resize) by `src/lib/app-height.ts`, falling back to `100dvh`. This covers the camera view, the body and app minimum heights (so Review's bar sits at the real bottom) and the full-screen viewer and dialogs.
+- The camera view also sets `overflow: hidden` on the page, so a mismatch of a few pixels can't make it scroll.

@@ -154,3 +154,10 @@ On an Android phone and an iPhone, with real glossy prints (one with a ceiling l
 - [ ] Edit a saved scan and Update My Scans: My Scans has one scan, now "Not saved to device"; Save puts the new version on the phone.
 - [ ] Long-press: on Review's photo it shows the original with no system menu; on a My Scans thumbnail it opens the scan; on the viewer's photo nothing pops up (Android and iPhone).
 - [ ] Hand the phone to someone who hasn't seen the app: can they get a scan into their Photos without help?
+
+## Camera view fits the screen
+
+- [ ] Galaxy Z Flip7 (installed app, and in the browser): the camera view doesn't scroll; the instruction, dots and gear are at the top, and Undo, the capture button and Finish sit just above Scan / My Scans.
+- [ ] Same with the phone's font size set large (Settings, Display, Font size and style).
+- [ ] Rotate to landscape and back: still no scrolling, controls visible.
+- [ ] My Scans viewer: the Save, Share, Edit and Delete row is fully on screen.
