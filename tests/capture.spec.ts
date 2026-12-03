@@ -28,10 +28,14 @@ async function openCapture(page: Page): Promise<void> {
   await expect(page.getByTestId('camera-video')).toHaveJSProperty('readyState', 4, { timeout: 15_000 });
 }
 
+/** Auto-capture lives in the settings dialog: open it, set the switch, close it. */
 async function setAutoCapture(page: Page, on: boolean): Promise<void> {
+  await page.getByTestId('settings-button').click();
   const toggle = page.getByRole('switch', { name: 'Auto-capture' });
   if ((await toggle.getAttribute('aria-checked')) !== String(on)) await toggle.click();
   await expect(toggle).toHaveAttribute('aria-checked', String(on));
+  await page.getByRole('button', { name: 'Close settings' }).click();
+  await expect(page.getByTestId('settings')).toBeHidden();
 }
 
 /**
@@ -70,11 +74,11 @@ test.describe('capture flow (fake camera)', () => {
     await expect(page.getByTestId('frame-count')).toContainText('1 captured');
 
     await expect(page).toHaveURL(/#\/review$/, { timeout: 90_000 });
-    await expect(page.getByRole('heading', { level: 1, name: 'Review and adjust' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Review' })).toBeAttached();
     const result = page.getByTestId('review-result');
     await expect(result).toBeVisible({ timeout: 15_000 });
     expect(await result.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(100);
-    await expect(page.getByText(/Blended from 5 of 5 frames/)).toBeVisible();
+    await expect(page.getByText(/Glare-free from 5 of 5 frames/)).toBeVisible();
 
     const said = await announcements(page);
     for (const expected of [
@@ -133,8 +137,12 @@ test.describe('capture flow (fake camera)', () => {
     // The fake camera is 480×360: Review warns that the capture was low-resolution.
     await expect(page.getByTestId('low-resolution')).toContainText('480×360');
 
-    // Debug export: one ZIP with every raw frame and the capture details.
-    const debug = page.getByTestId('debug-export');
+    // Debug export, in the settings' Diagnostics: one ZIP with every raw
+    // frame and the capture details.
+    await page.getByTestId('settings-button').click();
+    const settings = page.getByTestId('settings');
+    await settings.getByText('Diagnostics').click();
+    const debug = settings.getByTestId('debug-export');
     await debug.locator('summary').click();
     const downloadEvent = page.waitForEvent('download');
     await debug.getByRole('button', { name: 'Download raw frames' }).click();
@@ -156,6 +164,58 @@ test.describe('capture flow (fake camera)', () => {
     expect(listing.names).toEqual(['frame-1.jpg', 'frame-2.jpg', 'frame-3.jpg', 'capture.json']);
     expect(listing.info.capture.frames).toHaveLength(3);
     expect(listing.info.capture.frames[0]?.width).toBe(480);
+  });
+
+  test('a saved scan reopens in Review, and saving changes updates it', async ({ page }) => {
+    await openCapture(page);
+    await setAutoCapture(page, false);
+    const shutter = page.getByTestId('shutter');
+    for (let n = 1; n <= 3; n++) {
+      await shutter.click();
+      await expect(page.getByTestId('frame-count')).toContainText(`${String(n)} captured`);
+      await page.waitForTimeout(600);
+    }
+    await page.getByRole('button', { name: 'Finish' }).click();
+    await expect(page).toHaveURL(/#\/review$/, { timeout: 60_000 });
+    await expect(page.getByTestId('review-result')).toBeVisible({ timeout: 15_000 });
+
+    const saveCopy = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Save to gallery' }).click();
+    await expect(page.getByTestId('snackbar')).toContainText('Saved to gallery', { timeout: 30_000 });
+    await saveCopy;
+    // Saved once: a second save updates the same scan.
+    await expect(page.getByRole('button', { name: 'Save changes' })).toBeVisible();
+
+    await page.goto('./#/gallery');
+    const item = page.getByTestId('gallery-item');
+    await expect(item).toHaveCount(1);
+    const size = async (): Promise<number[]> =>
+      /(\d+) by (\d+)$/.exec((await item.getAttribute('aria-label')) ?? '')?.slice(1).map(Number) ?? [];
+    const [w0, h0] = await size();
+    await item.click();
+    // Review still holds this scan (already saved), so no discard prompt.
+    await page.getByTestId('scan-dialog').getByRole('button', { name: 'Edit' }).click();
+    await expect(page).toHaveURL(/#\/review$/);
+    await expect(page.getByRole('button', { name: 'Save changes' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Close', exact: true })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Rotate right' }).click();
+    await expect(page.getByText('Updating…')).toHaveCount(0, { timeout: 15_000 });
+    const saveAgain = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Save changes' }).click();
+    await expect(page.getByTestId('snackbar')).toContainText('Changes saved', { timeout: 30_000 });
+    await saveAgain;
+
+    await page.goto('./#/gallery');
+    await expect(item).toHaveCount(1);
+    expect(await size()).toEqual([h0, w0]);
+
+    // Reopening survives a reload (the draft keeps which scan is being edited).
+    await item.click();
+    await page.getByTestId('scan-dialog').getByRole('button', { name: 'Edit' }).click();
+    await expect(page.getByRole('button', { name: 'Save changes' })).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Save changes' })).toBeVisible({ timeout: 15_000 });
   });
 
   for (const colorScheme of ['light', 'dark'] as const) {

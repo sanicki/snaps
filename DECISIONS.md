@@ -168,3 +168,36 @@ The user's raw frames (a dark print, about 14% of the photo, on a wood table) sh
 
 - **A print that is partly out of view is no longer detected.** The contrast check needs table on the outside of every side, so the live outline ("Photo found") shows only when the whole print is in view. This matches the frame-1 instruction. The capture e2e test had pressed the button 2.5 s after the first "Photo found", which in the fake camera's loop lands after the 1.5 s straight-on hold; the old detector still reported the clipped print there. The test now presses during a steady "Photo found" hold.
 - **Live tracking keeps FAST threshold 20** (OpenCV's default, as before). The lower capture threshold isn't applied to previews until it's checked on devices.
+
+## Fix: Android defaulted to camera 2; saving reaches the phone's photos
+
+- **Default lens.** The user's phone used "camera 2, facing back" by default. The pick took the first rear camera in the browser's list, assuming camera 0 is listed first. It isn't always, and the labels use "camera N" as well as "camera2 N". Android cameras are now picked by number, lowest first (camera 0 is the main one), even if the browser opened another for `facingMode: 'environment'`. The picker labels them "Camera 0 (main)", "Camera 2" and so on. The remembered-lens storage key was renamed, so a lens saved before this fix no longer overrides camera 0. A camera 2 photo was out of focus, which explained most of the quality gap with PhotoScan.
+- **Saving to the camera roll.** A web app can't write to Photos directly. Save still stores the scan in the in-app gallery, and now also exports a JPEG (quality 0.95):
+  - Android and desktop: downloaded. Android's gallery and Google Photos list downloaded images (Downloads).
+  - iOS: a download goes to Files, and the share sheet needs a fresh tap (the render takes too long for the save tap's activation to last). So the confirmation offers "Save to Photos", which opens the share sheet for "Save Image".
+
+## Re-editing saved scans; making delete findable
+
+- **Re-editing:** saving stored only the final image, so a saved scan couldn't be adjusted. Each save now also stores its source in a third IndexedDB database (`snaps-gallery-sources`), reusing what the Review draft already keeps: the blend (PNG), frame 1 (JPEG 0.9; it's only for before/after), the scan info and the edits. This is roughly 5–10 MB per scan at High; the final image alone is smaller.
+- **Edit** reopens a scan through the same path as restoring a draft (`load-result` into the worker). The draft records which scan is being edited, so a reload keeps it. Saving then updates that scan in place, keeping its date. A new scan also switches to "Save changes" after its first save, so saving twice doesn't create a duplicate. Retake becomes Close for a reopened scan, and leaves the saved scan alone.
+- If Review holds an unsaved scan, Edit asks before discarding it.
+- Scans saved earlier have no source; Edit isn't shown for them.
+- **Delete was only reachable from the scan dialog**, among five same-weight buttons. The dialog now leads with Edit, Share and Delete, with the downloads as smaller text buttons, and the grid says "Tap a scan to edit, share or delete it." The full-screen viewer came later, with the mobile UI simplification below.
+
+
+## Mobile UI simplification
+
+Ten changes from a design-simplicity review of the phone screens:
+
+1. **Full-screen camera.** The capture view drops the top app bar and fills the screen above the navigation bar. The instruction, frame dots and settings button sit on the top scrim; Undo, the capture button and Finish on the bottom scrim.
+2. **One settings panel.** Auto-capture, lens, detail, theme, download format, storage and diagnostics moved into one dialog behind a gear button, shown on every view. The camera settings appear only when it's opened from the camera. The theme toggle (a single cycling button) became three radios, which say what each choice is.
+3. **One progress indicator.** Five dots (filled per captured frame) replace the "Frame X of 5" text and the progress bar; the text stays for screen readers.
+4. **The photo once in Review.** The result and a before/after slider showed the same photo twice. Review now shows one image: the result, or frame 1 with the corner handles in Corners mode. Holding the photo (or the Original toggle, for keyboard and switch users) shows frame 1. Review starts in Corners mode if the edges weren't found, since the corners then need fixing.
+5. **Retake and Save pinned** to the bottom of Review. The photo is limited to about half the screen height so the notes, tools and Enhance fit above the bar on a phone.
+6. **Fewer controls.** One Rotate (right; four presses go all the way round) instead of two. Enhance is one Off/Auto/Strong control instead of two switches (Strong is auto levels plus CLAHE). The debug export moved to the settings' Diagnostics. The corner help text is for screen readers; the visible note is one line.
+7. **No sideways scroll.** Review overflowed by 10 px: the corner handles on the image edges stuck out. The corner editor now has half a handle of padding on each side.
+8. **Full-screen gallery viewer** with a back button and four actions (Edit, Share, Download, Delete). The download format is a setting, so the viewer doesn't need two download buttons. Scans now fill the viewer whatever their pixel size.
+9. **Storage notice moved to settings.** It was a card on every gallery visit.
+10. **Two tabs: Scan and Gallery.** Review isn't a destination on its own: it opens after a capture or from Edit, has a back button (to the gallery for a saved scan, else to the camera) and hides the navigation bar. A scan left in Review unsaved can be continued from a "Continue unsaved scan" button on the camera and a card in the gallery.
+
+- **Settings over the camera-state panel.** The top scrim is above the "Allow camera access" and processing panels, so settings stay reachable without a camera (found by the forced-theme a11y test).

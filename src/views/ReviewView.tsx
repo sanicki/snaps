@@ -2,17 +2,16 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { frameQuad, type Quad } from '../cv/geometry.ts';
 import type { Rotation } from '../cv/protocol.ts';
 import { CvError, getCvClient, type RenderOptions, type RenderedImage } from '../lib/cv-client.ts';
-import { CompareSlider } from '../review/CompareSlider.tsx';
 import { CornerEditor } from '../review/CornerEditor.tsx';
 import { routeHref } from '../router.ts';
-import { discardScan, reloadIntoWorker, restoreDraft, updateEdits, useScanResult, type ScanResult } from '../state/session.ts';
-import { newScanId, requestPersistence, saveScan } from '../storage/gallery.ts';
+import { currentSource, discardScan, markSaved, reloadIntoWorker, restoreDraft, updateEdits, useScanResult, type ScanResult } from '../state/session.ts';
+import { getScanMeta, newScanId, requestPersistence, saveScan } from '../storage/gallery.ts';
+import { DEVICE_COPY_QUALITY, downloadBlob, exportFileName, isIOS, shareOrDownload, toJpeg } from '../gallery/export.ts';
 import type { Edits } from '../storage/schema.ts';
 import { announce } from '../ui/announcer.ts';
 import { Icon } from '../ui/Icon.tsx';
 import { showSnackbar } from '../ui/snackbar.ts';
 import { ViewTitle } from './ViewTitle.tsx';
-import { DebugExport } from '../ui/DebugExport.tsx';
 import { LOW_RESOLUTION_PIXELS } from '../camera/grab.ts';
 import { getCaptureLog } from '../state/capture-log.ts';
 
@@ -27,6 +26,21 @@ export function rejectedNote(result: ScanResult): string | undefined {
   if (last === undefined) return undefined;
   const list = names.length === 0 ? `Frame ${last}` : `Frames ${names.join(', ')} and ${last}`;
   return `${list} couldn't be aligned and ${names.length === 0 ? 'was' : 'were'} left out.`;
+}
+
+const ENHANCE_LEVELS = ['off', 'auto', 'strong'] as const;
+type EnhanceLevel = (typeof ENHANCE_LEVELS)[number];
+const ENHANCE_LABELS: Record<EnhanceLevel, string> = { off: 'Off', auto: 'Auto', strong: 'Strong' };
+/** Auto is auto levels; Strong adds CLAHE local contrast. */
+const ENHANCE_EDITS: Record<EnhanceLevel, Pick<Edits, 'autoLevels' | 'clahe'>> = {
+  off: { autoLevels: false, clahe: false },
+  auto: { autoLevels: true, clahe: false },
+  strong: { autoLevels: true, clahe: true },
+};
+
+export function enhanceLevel(edits: Pick<Edits, 'autoLevels' | 'clahe'>): EnhanceLevel {
+  if (edits.clahe) return 'strong';
+  return (edits.autoLevels ?? true) ? 'auto' : 'off';
 }
 
 /** Renders through the worker, reloading the stored draft once if the worker lost the result. */
@@ -81,10 +95,13 @@ export function ReviewView({ focusTitle }: { readonly focusTitle: boolean }) {
   return (
     <section class="view view--review" aria-labelledby="review-title">
       <div id="review-title">
-        <ViewTitle focusOnMount={focusTitle}>Review and adjust</ViewTitle>
+        {/* The top app bar shows "Review". */}
+        <ViewTitle focusOnMount={focusTitle} hidden>
+          Review
+        </ViewTitle>
       </div>
       {result ? (
-        <ReviewEditor key={result.info.durationMs + result.info.width} result={result} />
+        <ReviewEditor key={`${result.scanId ?? 'new'}-${String(result.info.durationMs)}-${String(result.info.width)}`} result={result} />
       ) : restoring ? (
         <p class="body-medium on-surface-variant">Restoring your scan…</p>
       ) : (
@@ -116,7 +133,16 @@ function ReviewEditor({ result }: { readonly result: ScanResult }) {
   const [previewSize, setPreviewSize] = useState<{ width: number; height: number } | undefined>();
   const [updating, setUpdating] = useState(false);
   const [saving, setSaving] = useState(false);
+  // The saved scan this is (reopened from the gallery, or saved once already):
+  // saving again updates it.
+  const [savedId, setSavedId] = useState(result.scanId);
   const [error, setError] = useState<string | undefined>();
+  // One image area: the result, or the full frame with corner handles.
+  // Start on the corners when the edges weren't found.
+  const [mode, setMode] = useState<'result' | 'corners'>(info.cornersDetected ? 'result' : 'corners');
+  // The original (frame 1) instead of the result: toggled, or while held.
+  const [showOriginal, setShowOriginal] = useState(false);
+  const [holding, setHolding] = useState(false);
   const generation = useRef(0);
 
   // The full frame for the corner editor, once per scan.
@@ -178,7 +204,7 @@ function ReviewEditor({ result }: { readonly result: ScanResult }) {
   const save = async (): Promise<void> => {
     if (saving) return;
     setSaving(true);
-    announce('Saving to gallery');
+    announce(savedId ? 'Saving changes' : 'Saving to gallery');
     try {
       const base = {
         source: 'result' as const,
@@ -189,11 +215,14 @@ function ReviewEditor({ result }: { readonly result: ScanResult }) {
       };
       const full = await renderWithRecovery({ ...base, format: 'image/png' });
       const thumb = await renderWithRecovery({ ...base, format: 'image/jpeg', quality: 0.8, maxEdge: 360 });
-      const id = newScanId();
+      const existing = savedId ? await getScanMeta(savedId) : undefined;
+      const id = existing?.id ?? newScanId();
+      const source = await currentSource(edits);
       await saveScan({
+        ...(source ? { source } : {}),
         meta: {
           id,
-          createdAt: Date.now(),
+          createdAt: existing?.createdAt ?? Date.now(),
           width: full.width,
           height: full.height,
           frameCount: info.accepted.length,
@@ -204,12 +233,31 @@ function ReviewEditor({ result }: { readonly result: ScanResult }) {
         image: full.blob,
       });
       void requestPersistence();
-      showSnackbar('Saved to gallery', {
-        label: 'View',
-        run: () => {
-          location.hash = routeHref('gallery');
-        },
-      });
+      markSaved(id);
+      setSavedId(id);
+      const savedText = existing ? 'Changes saved' : 'Saved to gallery';
+      // Also put a copy where the phone's photos are. A web app can't write
+      // to the camera roll itself: on Android a downloaded image shows up in
+      // the gallery (Downloads); on iOS only the share sheet's "Save Image"
+      // reaches Photos, and it needs a fresh tap, so it's offered instead.
+      const fileName = exportFileName(new Date(), 'jpeg');
+      const copy = await toJpeg(full.blob, DEVICE_COPY_QUALITY);
+      if (isIOS()) {
+        showSnackbar(savedText, {
+          label: 'Save to Photos',
+          run: () => {
+            void shareOrDownload(copy, fileName);
+          },
+        });
+      } else {
+        downloadBlob(copy, fileName);
+        showSnackbar(`${savedText} and to your photos (Downloads)`, {
+          label: 'View',
+          run: () => {
+            location.hash = routeHref('gallery');
+          },
+        });
+      }
     } catch (e) {
       const message = `Saving failed: ${e instanceof Error ? e.message : String(e)}`;
       setError(message);
@@ -221,39 +269,18 @@ function ReviewEditor({ result }: { readonly result: ScanResult }) {
 
   const note = rejectedNote(result);
   const firstFrame = getCaptureLog().frames[0];
-  const lowResolution = firstFrame !== undefined && firstFrame.width * firstFrame.height < LOW_RESOLUTION_PIXELS;
+  // The capture log describes the latest capture, not a reopened saved scan.
+  const lowResolution =
+    result.scanId === undefined && firstFrame !== undefined && firstFrame.width * firstFrame.height < LOW_RESOLUTION_PIXELS;
+  const enhance = enhanceLevel(edits);
+  const original = showOriginal || holding;
+  const shownUrl = original ? beforeUrl : afterUrl;
+
   return (
     <>
-      {lowResolution && (
-        <p class="card card-filled body-medium" data-testid="low-resolution">
-          This browser captured only {String(firstFrame.width)}×{String(firstFrame.height)} (
-          {(firstFrame.width * firstFrame.height / 1e6).toFixed(1)} MP
-          {firstFrame.method === 'video-frame' ? ' video frames' : ''}), so the scan will be soft. Chrome on
-          Android can take full-resolution photos.
-        </p>
-      )}
-      {note && (
-        <p class="card card-filled body-medium" data-testid="rejected-note">
-          {note}
-        </p>
-      )}
-      {!info.cornersDetected && (
-        <p class="card card-filled body-medium">
-          The photo's edges weren't found automatically. Drag the corners onto them.
-        </p>
-      )}
-      {error && (
-        <p class="card card-filled body-medium" role="alert">
-          {error}
-        </p>
-      )}
-
-      <div class="review-layout">
-        <section class="review-panel" aria-labelledby="corners-title">
-          <h2 id="corners-title" class="title-medium">
-            Corners
-          </h2>
-          {editUrl ? (
+      <div class="review-stage" aria-busy={updating}>
+        {mode === 'corners' ? (
+          editUrl ? (
             <CornerEditor
               imageUrl={editUrl}
               width={info.width}
@@ -265,94 +292,149 @@ function ReviewEditor({ result }: { readonly result: ScanResult }) {
             />
           ) : (
             <p class="body-medium on-surface-variant">Preparing…</p>
-          )}
-        </section>
+          )
+        ) : shownUrl && previewSize ? (
+          <figure
+            class="review-result"
+            style={{ '--aspect': String(previewSize.width / previewSize.height) }}
+            onPointerDown={(e) => {
+              if (e.button === 0) setHolding(true);
+            }}
+            onPointerUp={() => {
+              setHolding(false);
+            }}
+            onPointerCancel={() => {
+              setHolding(false);
+            }}
+            onPointerLeave={() => {
+              setHolding(false);
+            }}
+            onContextMenu={(e) => {
+              e.preventDefault(); // long press shows the original, not the image menu
+            }}
+          >
+            <img
+              src={shownUrl}
+              width={previewSize.width}
+              height={previewSize.height}
+              alt={original ? 'The original first frame, before glare removal' : 'The scan, cropped and glare-free'}
+              data-testid="review-result"
+              draggable={false}
+            />
+            {original && <span class="review-result__tag label-medium">Original</span>}
+          </figure>
+        ) : (
+          <p class="body-medium on-surface-variant">Preparing preview…</p>
+        )}
+      </div>
 
-        <section class="review-panel" aria-labelledby="compare-title" aria-busy={updating}>
-          <h2 id="compare-title" class="title-medium">
-            Result
-          </h2>
-          {beforeUrl && afterUrl && previewSize ? (
-            <CompareSlider beforeUrl={beforeUrl} afterUrl={afterUrl} width={previewSize.width} height={previewSize.height} />
-          ) : (
-            <p class="body-medium on-surface-variant">Preparing preview…</p>
-          )}
-          <p class="body-small on-surface-variant">
-            Blended from {String(info.accepted.length)} of {String(info.frameCount)} frames at {String(info.width)}×
-            {String(info.height)}
-            {updating ? ' · Updating…' : ''}
+      <div class="review-notes body-small on-surface-variant">
+        <p>
+          {mode === 'corners'
+            ? 'Drag the corners to the photo\'s edges.'
+            : `Glare-free from ${String(info.accepted.length)} of ${String(info.frameCount)} frames. Hold the photo to see the original.`}
+          {updating ? ' Updating…' : ''}
+        </p>
+        {note && <p data-testid="rejected-note">{note}</p>}
+        {!info.cornersDetected && <p>The photo's edges weren't found automatically.</p>}
+        {lowResolution && (
+          <p data-testid="low-resolution">
+            Captured at only {String(firstFrame.width)}×{String(firstFrame.height)} (
+            {((firstFrame.width * firstFrame.height) / 1e6).toFixed(1)} MP
+            {firstFrame.method === 'video-frame' ? ', video frames' : ''}), so the scan will be soft.
           </p>
-        </section>
+        )}
+        {error && (
+          <p class="review-notes__error" role="alert">
+            {error}
+          </p>
+        )}
       </div>
 
-      <div class="review-toolbar" role="group" aria-label="Adjust and save">
-        <button type="button" class="btn btn-tonal state-layer" onClick={() => {
-          rotate(-90);
-        }}>
-          <Icon name="rotateLeft" />
-          Rotate left
+      <div class="review-tools" role="group" aria-label="Adjust">
+        <button
+          type="button"
+          class="tool-btn state-layer"
+          aria-pressed={mode === 'corners'}
+          onClick={() => {
+            const next = mode === 'corners' ? 'result' : 'corners';
+            setMode(next);
+            announce(next === 'corners' ? 'Adjusting corners' : 'Showing the result');
+          }}
+        >
+          <Icon name={mode === 'corners' ? 'check' : 'cropRotate'} />
+          <span class="label-medium">{mode === 'corners' ? 'Done' : 'Corners'}</span>
         </button>
-        <button type="button" class="btn btn-tonal state-layer" onClick={() => {
-          rotate(90);
-        }}>
+        <button
+          type="button"
+          class="tool-btn state-layer"
+          aria-label="Rotate right"
+          onClick={() => {
+            rotate(90);
+          }}
+        >
           <Icon name="rotateRight" />
-          Rotate right
+          <span class="label-medium" aria-hidden="true">
+            Rotate
+          </span>
         </button>
         <button
           type="button"
-          role="switch"
-          class="switch state-layer"
-          aria-checked={edits.autoLevels ?? true}
+          class="tool-btn state-layer"
+          aria-pressed={showOriginal}
+          aria-label="Show original"
+          disabled={mode === 'corners'}
           onClick={() => {
-            const on = !(edits.autoLevels ?? true);
-            setEdits({ ...edits, autoLevels: on });
-            announce(on ? 'Auto levels on' : 'Auto levels off');
+            setShowOriginal(!showOriginal);
           }}
         >
-          <span class="switch__track" aria-hidden="true">
-            <span class="switch__thumb" />
+          <Icon name="contrast" />
+          <span class="label-medium" aria-hidden="true">
+            Original
           </span>
-          <span class="label-large">Auto levels</span>
-        </button>
-        <button
-          type="button"
-          role="switch"
-          class="switch state-layer"
-          aria-checked={edits.clahe}
-          onClick={() => {
-            setEdits({ ...edits, clahe: !edits.clahe });
-            announce(edits.clahe ? 'Contrast enhancement off' : 'Contrast enhancement on');
-          }}
-        >
-          <span class="switch__track" aria-hidden="true">
-            <span class="switch__thumb" />
-          </span>
-          <span class="label-large">Enhance contrast</span>
         </button>
       </div>
-      <DebugExport />
-      <div class="review-actions">
+
+      <fieldset class="segmented" aria-describedby="enhance-hint">
+        <legend class="label-large">Enhance</legend>
+        {ENHANCE_LEVELS.map((level) => (
+          <label key={level} class="segmented__option state-layer">
+            <input
+              type="radio"
+              name="enhance"
+              value={level}
+              checked={enhance === level}
+              onChange={() => {
+                setEdits({ ...edits, ...ENHANCE_EDITS[level] });
+                announce(`Enhance: ${ENHANCE_LABELS[level]}`);
+              }}
+            />
+            <span class="label-large">{ENHANCE_LABELS[level]}</span>
+          </label>
+        ))}
+        <span id="enhance-hint" class="visually-hidden">
+          Auto stretches brightness and contrast; Strong also brings out detail in flat areas.
+        </span>
+      </fieldset>
+
+      <div class="review-bar">
         <button
           type="button"
           class="btn btn-outlined state-layer"
           onClick={() => {
+            // A saved scan is kept: closing only leaves the editor.
             void discardScan().then(() => {
-              announce('Scan discarded');
+              announce(savedId ? 'Closed' : 'Scan discarded');
             });
-            location.hash = routeHref('capture');
+            location.hash = routeHref(result.scanId ? 'gallery' : 'capture');
           }}
         >
-          <Icon name="refresh" />
-          Retake
+          <Icon name={result.scanId ? 'close' : 'refresh'} />
+          {result.scanId ? 'Close' : 'Retake'}
         </button>
-        <button
-          type="button"
-          class="btn btn-filled state-layer"
-          aria-disabled={saving}
-          onClick={() => void save()}
-        >
+        <button type="button" class="btn btn-filled state-layer" aria-disabled={saving} onClick={() => void save()}>
           <Icon name="save" />
-          {saving ? 'Saving…' : 'Save to gallery'}
+          {saving ? 'Saving…' : savedId ? 'Save changes' : 'Save to gallery'}
         </button>
       </div>
     </>

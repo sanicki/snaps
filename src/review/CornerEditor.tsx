@@ -98,10 +98,14 @@ export function CornerEditor({ imageUrl, width, height, corners, onChange }: Cor
 
   return (
     <div class="corner-editor" ref={boxRef}>
-      <p id="corner-help" class="body-small on-surface-variant">
-        Drag a corner onto the photo's edge, or focus a corner and use the arrow keys (Shift moves 10 pixels).
+      {/* Review shows a short visible hint; the keyboard details are for screen readers. */}
+      <p id="corner-help" class="visually-hidden">
+        Drag a corner onto the photo's edge, or use the arrow keys (Shift moves 10 pixels).
       </p>
-      <div class="corner-editor__stage" style={{ aspectRatio: `${String(width)} / ${String(height)}` }}>
+      <div
+        class="corner-editor__stage"
+        style={{ aspectRatio: `${String(width)} / ${String(height)}`, '--aspect': String(width / height) }}
+      >
         <img ref={imgRef} src={imageUrl} alt="The blended frame before cropping" class="corner-editor__image" draggable={false} />
         <svg class="corner-editor__outline" viewBox={`0 0 ${String(width)} ${String(height)}`} preserveAspectRatio="none" aria-hidden="true">
           <polygon points={corners.map((p) => `${String(p.x)},${String(p.y)}`).join(' ')} class="corner-editor__shade" />

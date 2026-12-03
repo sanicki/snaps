@@ -9,9 +9,12 @@ interface Destination {
   readonly activeIcon: IconName;
 }
 
+/**
+ * Two destinations. Review isn't one: it's a step of scanning (it opens when
+ * processing finishes) or of editing a saved scan (Edit in the gallery).
+ */
 export const DESTINATIONS: readonly Destination[] = [
-  { route: 'capture', label: 'Capture', icon: 'photoCamera', activeIcon: 'photoCameraFilled' },
-  { route: 'review', label: 'Review', icon: 'cropRotate', activeIcon: 'cropRotateFilled' },
+  { route: 'capture', label: 'Scan', icon: 'photoCamera', activeIcon: 'photoCameraFilled' },
   { route: 'gallery', label: 'Gallery', icon: 'photoLibrary', activeIcon: 'photoLibraryFilled' },
 ];
 
@@ -24,11 +27,7 @@ export function NavBar({ current }: { readonly current: Route }) {
           const active = d.route === current;
           return (
             <li class="nav__item" key={d.route}>
-              <a
-                class="nav__link"
-                href={routeHref(d.route)}
-                aria-current={active ? 'page' : undefined}
-              >
+              <a class="nav__link" href={routeHref(d.route)} aria-current={active ? 'page' : undefined}>
                 <span class="nav__indicator state-layer">
                   <Icon name={active ? d.activeIcon : d.icon} />
                 </span>

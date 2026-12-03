@@ -2,8 +2,8 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 
 const VIEWS = [
-  { route: 'capture', title: 'Capture' },
-  { route: 'review', title: 'Review and adjust' },
+  { route: 'capture', title: 'Scan' },
+  { route: 'review', title: 'Review' },
   { route: 'gallery', title: 'Gallery' },
 ] as const;
 
@@ -13,6 +13,13 @@ async function openView(page: Page, route: string, title: string): Promise<void>
   await page.goto(`./#/${route}`);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
   await page.evaluate(() => document.fonts.ready);
+}
+
+async function chooseTheme(page: Page, label: string): Promise<void> {
+  await page.getByTestId('settings-button').click();
+  await page.getByRole('radio', { name: label }).check();
+  await page.getByRole('button', { name: 'Close settings' }).click();
+  await expect(page.getByTestId('settings')).toBeHidden();
 }
 
 async function expectNoAxeViolations(page: Page): Promise<void> {
@@ -42,18 +49,16 @@ for (const colorScheme of ['light', 'dark'] as const) {
 
 test.describe('forced themes', () => {
   // Forcing the opposite of the OS scheme exercises the data-theme overrides.
-  for (const [colorScheme, clicks, forced] of [
-    ['light', 2, 'dark'],
-    ['dark', 1, 'light'],
+  for (const [colorScheme, label, forced] of [
+    ['light', 'Dark', 'dark'],
+    ['dark', 'Light', 'light'],
   ] as const) {
     test(`forced ${forced} on a ${colorScheme} system has no violations @a11y`, async ({ browser }) => {
       const context = await browser.newContext({ colorScheme, reducedMotion: 'reduce' });
       const page = await context.newPage();
       for (const view of VIEWS) {
         await openView(page, view.route, view.title);
-        if (view.route === 'capture') {
-          for (let i = 0; i < clicks; i++) await page.getByTestId('theme-toggle').click();
-        }
+        if (view.route === 'capture') await chooseTheme(page, label);
         await expect(page.locator('html')).toHaveAttribute('data-theme', forced);
         await expectNoAxeViolations(page);
       }
@@ -62,35 +67,36 @@ test.describe('forced themes', () => {
   }
 });
 
-test.describe('theme toggle', () => {
+test.describe('theme setting', () => {
   test.use({ colorScheme: 'light', reducedMotion: 'reduce' });
 
-  test('cycles System, Light, Dark and persists across reloads', async ({ page }) => {
+  test('offers Match the device, Light and Dark in settings and persists across reloads', async ({ page }) => {
     await page.goto('./#/gallery');
-    const toggle = page.getByTestId('theme-toggle');
     const html = page.locator('html');
     const background = (): Promise<string> =>
       page.evaluate(() => getComputedStyle(document.body).backgroundColor);
 
-    await expect(toggle).toHaveAttribute('data-mode', 'system');
-    await expect(toggle).toHaveAccessibleName('Theme: System. Switch to Light');
+    await page.getByTestId('settings-button').click();
+    const dialog = page.getByTestId('settings');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('radio', { name: 'Match the device' })).toBeChecked();
     await expect(html).not.toHaveAttribute('data-theme');
     const lightBackground = await background();
 
-    await toggle.click();
-    await expect(toggle).toHaveAttribute('data-mode', 'light');
+    await dialog.getByRole('radio', { name: 'Light' }).check();
     await expect(html).toHaveAttribute('data-theme', 'light');
     await expect(page.getByTestId('live-region')).toHaveText('Theme set to Light');
 
-    await toggle.click();
+    await dialog.getByRole('radio', { name: 'Dark' }).check();
     await expect(html).toHaveAttribute('data-theme', 'dark');
     expect(await background()).not.toBe(lightBackground);
 
     await page.reload();
-    await expect(page.getByTestId('theme-toggle')).toHaveAttribute('data-mode', 'dark');
     await expect(html).toHaveAttribute('data-theme', 'dark');
+    await page.getByTestId('settings-button').click();
+    await expect(page.getByTestId('settings').getByRole('radio', { name: 'Dark' })).toBeChecked();
 
-    await page.getByTestId('theme-toggle').click();
+    await page.getByTestId('settings').getByRole('radio', { name: 'Match the device' }).check();
     await expect(html).not.toHaveAttribute('data-theme');
     expect(await background()).toBe(lightBackground);
   });
@@ -129,7 +135,8 @@ test.describe('shell', () => {
   });
 
   test('has landmarks, a skip link and moves focus to the view title on navigation', async ({ page }) => {
-    await page.goto('./#/capture');
+    // The camera view is full screen, so the app bar is on the other views.
+    await page.goto('./#/gallery');
     await expect(page.getByRole('banner')).toBeVisible();
     await expect(page.getByRole('main')).toBeVisible();
     await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
@@ -139,11 +146,11 @@ test.describe('shell', () => {
     await page.keyboard.press('Enter');
     await expect(page.getByRole('main')).toBeFocused();
 
-    await page.getByRole('link', { name: 'Gallery' }).press('Enter');
-    await expect(page).toHaveURL(/#\/gallery$/);
-    await expect(page.getByRole('heading', { level: 1, name: 'Gallery' })).toBeFocused();
-    await expect(page).toHaveTitle('Gallery · Snaps');
-    await expect(page.getByRole('link', { name: 'Gallery' })).toHaveAttribute('aria-current', 'page');
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Scan' }).press('Enter');
+    await expect(page).toHaveURL(/#\/capture$/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Scan' })).toBeFocused();
+    await expect(page).toHaveTitle('Scan · Snaps');
+    await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Scan' })).toHaveAttribute('aria-current', 'page');
   });
 
   test('every view reflows at 320 CSS px without horizontal scrolling @a11y', async ({ page }) => {
@@ -156,9 +163,9 @@ test.describe('shell', () => {
     }
   });
 
-  test('unknown routes fall back to Capture without a 404', async ({ page }) => {
+  test('unknown routes fall back to Scan without a 404', async ({ page }) => {
     await page.goto('./#/does-not-exist');
     await expect(page).toHaveURL(/#\/capture$/);
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Capture');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Scan');
   });
 });

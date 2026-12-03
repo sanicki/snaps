@@ -24,7 +24,7 @@ test.describe('PWA deploy path', () => {
 
     await context.setOffline(true);
     await page.reload();
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Capture');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Scan');
     // The ~10 MB OpenCV bundle must come from the precache.
     await expect(page.getByTestId('cv-status')).toHaveAttribute('data-state', 'ready');
     await context.setOffline(false);

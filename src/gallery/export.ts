@@ -94,3 +94,15 @@ export async function shareOrDownload(blob: Blob, fileName: string): Promise<Sha
   downloadBlob(blob, fileName);
   return 'downloaded';
 }
+
+/**
+ * True on iPhone and iPad (iPadOS reports itself as a Mac with touch). There,
+ * a download goes to Files, and only the share sheet's "Save Image" puts a
+ * photo in Photos.
+ */
+export function isIOS(nav: Pick<Navigator, 'userAgent' | 'maxTouchPoints'> = navigator): boolean {
+  return /iPad|iPhone|iPod/.test(nav.userAgent) || (nav.userAgent.includes('Macintosh') && nav.maxTouchPoints > 1);
+}
+
+/** Quality for the copy saved to the device's photos (a camera-roll JPEG). */
+export const DEVICE_COPY_QUALITY = 0.95;

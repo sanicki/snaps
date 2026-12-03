@@ -1,13 +1,16 @@
 /** Saved scans: metadata + thumbnail in one database, full images in another. */
 import { createStore, del, entries, get, set } from 'idb-keyval';
-import { IMAGES_DB, IMAGES_STORE, META_DB, META_STORE, type GalleryMeta } from './schema.ts';
+import { IMAGES_DB, IMAGES_STORE, META_DB, META_STORE, SOURCES_DB, SOURCES_STORE, type GalleryMeta, type ScanSource } from './schema.ts';
 
 const meta = createStore(META_DB, META_STORE);
 const images = createStore(IMAGES_DB, IMAGES_STORE);
+const sources = createStore(SOURCES_DB, SOURCES_STORE);
 
 export interface SavedScan {
   readonly meta: GalleryMeta;
   readonly image: Blob;
+  /** For re-editing; `meta.editable` says whether one is stored. */
+  readonly source?: ScanSource;
 }
 
 export function newScanId(now = Date.now()): string {
@@ -15,10 +18,22 @@ export function newScanId(now = Date.now()): string {
   return `${now.toString(36)}-${random}`;
 }
 
+/** Saves a new scan, or replaces the one with the same id. */
 export async function saveScan(scan: SavedScan): Promise<void> {
-  // Image first: a meta row must never point at a missing image.
+  // Image and source first: a meta row must never point at missing data.
+  if (scan.source) await set(scan.meta.id, scan.source, sources);
   await set(scan.meta.id, scan.image, images);
-  await set(scan.meta.id, scan.meta, meta);
+  await set(scan.meta.id, { ...scan.meta, editable: scan.source !== undefined }, meta);
+  if (!scan.source) await del(scan.meta.id, sources);
+}
+
+export async function getScanMeta(id: string): Promise<GalleryMeta | undefined> {
+  return get<GalleryMeta>(id, meta);
+}
+
+export async function loadScanSource(id: string): Promise<ScanSource | undefined> {
+  const source = await get<ScanSource>(id, sources);
+  return source?.version === 1 ? source : undefined;
 }
 
 /** All saved scans' metadata, newest first. */
@@ -33,10 +48,11 @@ export async function loadScanImage(id: string): Promise<Blob | undefined> {
 
 /** Deletes a scan and returns it, so the deletion can be undone. */
 export async function deleteScan(id: string): Promise<SavedScan | undefined> {
-  const [m, image] = await Promise.all([get<GalleryMeta>(id, meta), get<Blob>(id, images)]);
+  const [m, image, source] = await Promise.all([get<GalleryMeta>(id, meta), get<Blob>(id, images), loadScanSource(id)]);
   await del(id, meta);
   await del(id, images);
-  return m && image ? { meta: m, image } : undefined;
+  await del(id, sources);
+  return m && image ? { meta: m, image, ...(source ? { source } : {}) } : undefined;
 }
 
 export interface StorageInfo {

@@ -24,6 +24,8 @@
 
 .viewfinder__overlay--top {
   top: 0;
+  /* Above the camera-state and processing panels, so settings stay reachable. */
+  z-index: 1;
 }
 
 .viewfinder__overlay--bottom {
@@ -59,17 +61,53 @@
   }
 }
 
-/* ---- Live capture ---- */
+/* ---- Live capture: full-screen camera ---- */
 .view--capture {
-  gap: var(--space-2);
+  display: block;
+  max-width: none;
+  height: 100%;
 }
 
-/* A fixed portrait box: landscape streams letterbox, leaving room for the
-   scrims above and below the picture instead of covering the print. */
+/* Fills the screen above the navigation. The picture is letterboxed
+   (object-fit: contain), so the scrims sit over the bars, not the print. */
 .view--capture .viewfinder {
-  aspect-ratio: 3 / 4;
-  width: min(100%, calc(66dvh * 0.75));
+  display: block;
+  aspect-ratio: auto;
+  width: 100%;
+  height: 100%;
   max-height: none;
+  border-radius: 0;
+}
+
+.capture-guide {
+  flex: 1;
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.capture-continue {
+  position: absolute;
+  left: 50%;
+  bottom: calc(112px + var(--space-2));
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.capture-error {
+  position: absolute;
+  inset-inline: var(--space-2);
+  bottom: calc(112px + var(--space-2));
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-2);
+  border-radius: var(--md-sys-shape-corner-medium);
+  background: rgb(0 0 0 / 0.78);
+}
+
+.capture-error p {
+  flex: 1;
 }
 
 .viewfinder__video,
@@ -106,10 +144,9 @@
 }
 
 .frame-dots {
-  display: inline-flex;
+  display: flex;
   gap: var(--space-0-5);
-  margin-inline-start: var(--space-1);
-  vertical-align: middle;
+  margin: 0;
 }
 
 .frame-dot {
@@ -124,8 +161,10 @@
 }
 
 .viewfinder__overlay--top {
-  gap: var(--space-0-5);
-  padding-block: var(--space-1);
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1);
+  padding: max(var(--space-1-5), env(safe-area-inset-top)) var(--space-0-5) var(--space-1-5) var(--space-2);
 }
 
 .capture-controls {
@@ -207,14 +246,6 @@
 
 .banner p {
   flex: 1;
-}
-
-.capture-settings {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-3);
-  justify-content: center;
 }
 
 .field {
@@ -308,69 +339,196 @@
   margin: 0;
 }
 
-/* ---- Review ---- */
-.review-result {
+/* ---- Review: one image, tools, a bar pinned to the bottom ---- */
+.view--review {
+  flex: 1;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* The photo takes the spare height, so the action bar sits at the bottom. */
+.view--review .review-stage {
+  flex: 1;
+}
+
+.view--review .review-bar {
+  margin-top: auto;
+}
+
+.review-stage {
   display: grid;
-  gap: var(--space-1);
-  justify-items: center;
+  place-items: center;
+  min-height: 200px;
+}
+
+.review-result {
+  position: relative;
+  /* Fill the width, up to about half the screen height, whatever the scan's
+     pixel size, so the notes, tools and action bar still fit on a phone. */
+  width: min(100%, calc(52dvh * var(--aspect, 1)));
   margin: 0;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .review-result img {
   display: block;
-  max-width: 100%;
-  max-height: 65dvh;
-  width: auto;
+  width: 100%;
   height: auto;
   border-radius: var(--md-sys-shape-corner-small);
   box-shadow: var(--md-sys-elevation-level1);
 }
 
-.review-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: var(--space-1-5);
+.review-result__tag {
+  position: absolute;
+  top: var(--space-1);
+  left: var(--space-1);
+  padding: 2px var(--space-1);
+  border-radius: var(--md-sys-shape-corner-extra-small);
+  background: rgb(0 0 0 / 0.72);
+  color: #ffffff;
 }
 
-/* ---- Review: layout ---- */
-.review-layout {
+.review-notes {
   display: grid;
-  gap: var(--space-3);
+  gap: var(--space-0-5);
+  text-align: center;
 }
 
-@media (min-width: 840px) {
-  .review-layout {
-    grid-template-columns: 1fr 1fr;
-    align-items: start;
-  }
+.review-notes p {
+  margin: 0;
 }
 
-.review-panel {
-  display: grid;
-  gap: var(--space-1);
-  min-width: 0;
+.review-notes__error {
+  color: var(--md-sys-color-error);
 }
 
-.review-toolbar,
-.review-actions {
+.review-tools {
   display: flex;
-  flex-wrap: wrap;
   justify-content: center;
+  gap: var(--space-2);
+}
+
+/* Icon over a short label, like a camera app's tools. */
+.tool-btn {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  min-width: 72px;
+  min-height: 56px;
+  padding: var(--space-0-5) var(--space-1);
+  border: 0;
+  border-radius: var(--md-sys-shape-corner-medium);
+  background: transparent;
+  color: var(--md-sys-color-on-surface-variant);
+  cursor: pointer;
+}
+
+.tool-btn[aria-pressed='true'] {
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+}
+
+.tool-btn:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+
+/* MD3 segmented button built on radios. */
+.segmented {
+  display: flex;
   align-items: center;
+  justify-content: center;
+  gap: 0;
+  margin: 0 auto;
+  padding: 0;
+  border: 0;
+}
+
+.segmented legend {
+  float: left;
+  margin-inline-end: var(--space-1-5);
+}
+
+.segmented__option {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 72px;
+  min-height: var(--touch-target);
+  padding-inline: var(--space-1-5);
+  border: 1px solid var(--md-sys-color-outline);
+  margin-inline-start: -1px;
+  color: var(--md-sys-color-on-surface);
+  cursor: pointer;
+}
+
+.segmented__option:first-of-type {
+  border-radius: var(--md-sys-shape-corner-full) 0 0 var(--md-sys-shape-corner-full);
+}
+
+.segmented__option:last-of-type {
+  border-radius: 0 var(--md-sys-shape-corner-full) var(--md-sys-shape-corner-full) 0;
+}
+
+/* The radio covers the whole segment, border included (a 48dp target), but
+   isn't drawn. */
+.segmented__option input {
+  position: absolute;
+  inset: -1px;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.segmented__option:has(input:checked) {
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+}
+
+.segmented__option:has(input:focus-visible) {
+  outline: 3px solid var(--md-sys-color-primary);
+  outline-offset: 2px;
+  z-index: 1;
+}
+
+/* Retake/Close and Save stay on screen while the page scrolls. */
+.review-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  justify-content: center;
   gap: var(--space-1-5);
+  margin-inline: calc(-1 * var(--space-2));
+  padding: var(--space-1-5) var(--space-2) max(var(--space-1-5), env(safe-area-inset-bottom));
+  background: var(--md-sys-color-surface-container);
+}
+
+.review-bar .btn {
+  flex: 1;
+  max-width: 220px;
 }
 
 /* ---- Review: corner editor ---- */
 .corner-editor {
   display: grid;
   gap: var(--space-1);
+  width: 100%;
+  /* Half a handle of room on each side, so handles on the image edges stay
+     inside the page instead of making it scroll sideways. */
+  padding-inline: calc(var(--touch-target) / 2);
+  box-sizing: border-box;
 }
 
 .corner-editor__stage {
   position: relative;
-  width: 100%;
-  max-height: 60dvh;
+  /* As wide as fits, but no taller than 62% of the screen. */
+  width: min(100%, calc(62dvh * var(--aspect, 1)));
   margin-inline: auto;
   /* Room for handles on the image edges. */
   touch-action: none;
@@ -470,92 +628,6 @@
   transform: translate(-50%, 36px);
 }
 
-/* ---- Review: before/after ---- */
-.compare {
-  position: relative;
-  width: 100%;
-  max-height: 60dvh;
-  margin-inline: auto;
-  overflow: hidden;
-  border-radius: var(--md-sys-shape-corner-small);
-  background: var(--camera-background);
-  touch-action: pan-y;
-  user-select: none;
-  -webkit-user-select: none;
-  cursor: ew-resize;
-}
-
-.compare__image {
-  position: absolute;
-  inset: 0;
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
-
-.compare__tag {
-  position: absolute;
-  top: var(--space-1);
-  padding: 2px var(--space-1);
-  border-radius: var(--md-sys-shape-corner-extra-small);
-  background: var(--camera-scrim);
-  color: var(--camera-on-scrim);
-  pointer-events: none;
-}
-
-.compare__tag--before {
-  left: var(--space-1);
-}
-
-.compare__tag--after {
-  right: var(--space-1);
-}
-
-.compare__divider {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: var(--touch-target);
-  margin-left: calc(var(--touch-target) / -2);
-  display: grid;
-  place-items: center;
-}
-
-.compare__divider::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 50%;
-  width: 2px;
-  margin-left: -1px;
-  background: #ffffff;
-  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.6);
-}
-
-.compare__knob {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background: #ffffff;
-  color: #000000;
-  box-shadow: 0 0 0 2px #000000;
-}
-
-.compare__divider:focus-visible {
-  outline: none;
-}
-
-.compare__divider:focus-visible .compare__knob {
-  outline: 3px solid #ffffff;
-  outline-offset: 2px;
-  box-shadow: 0 0 0 2px #000000, 0 0 0 7px #000000;
-}
-
 /* ---- Gallery ---- */
 .gallery-grid {
   display: grid;
@@ -592,17 +664,65 @@
   color: var(--md-sys-color-on-surface-variant);
 }
 
-.storage-card {
-  display: grid;
-  gap: var(--space-1);
+.continue-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-2);
 }
 
-.scan-dialog__image img {
+.continue-card p {
+  flex: 1 1 200px;
+  margin: 0;
+}
+
+/* ---- Gallery: full-screen viewer ---- */
+.viewer__header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: max(var(--space-1), env(safe-area-inset-top)) var(--space-2) var(--space-1) var(--space-0-5);
+}
+
+.viewer__title {
+  min-width: 0;
+}
+
+.viewer__title h2,
+.viewer__title p {
+  margin: 0;
+}
+
+.viewer__image {
+  flex: 1;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  place-items: center;
+  min-height: 0;
+  padding: 0 var(--space-2);
+}
+
+.viewer__image img {
   display: block;
-  max-width: 100%;
-  max-height: 55dvh;
-  width: auto;
-  height: auto;
-  margin-inline: auto;
-  border-radius: var(--md-sys-shape-corner-small);
+  /* Fill the space whatever the scan's pixel size; contain keeps its shape. */
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.viewer__actions {
+  display: flex;
+  justify-content: space-around;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2) max(var(--space-1-5), env(safe-area-inset-bottom));
+}
+
+.tool-btn--danger {
+  color: var(--md-sys-color-error);
+}
+
+.tool-btn[aria-disabled='true'] {
+  opacity: 0.38;
+  cursor: default;
 }

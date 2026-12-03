@@ -116,3 +116,28 @@ On an Android phone and an iPhone, with real glossy prints (one with a ceiling l
 - [ ] Scan a print with a reflection near one corner in frame 1: the corner is still placed on the print.
 - [ ] Scan a white-bordered print: the corners sit on the outer edge of the border, not on the picture inside it.
 
+## Default lens and saving to photos
+
+- [ ] Android with several rear cameras: on first open (or after this update), Camera details shows "Camera 0 (main)" selected, and frame 1 is sharp at 100%.
+- [ ] Choosing another lens is remembered across reloads, and choosing Camera 0 again switches back.
+- [ ] Android: Save to gallery also downloads a JPEG; it appears in the phone's gallery or Google Photos under Downloads.
+- [ ] iPhone: Save to gallery shows "Save to Photos"; tapping it opens the share sheet, and "Save Image" puts the scan in Photos.
+
+## Re-editing and deleting saved scans
+
+- [ ] Save a scan, open it in the gallery, tap Edit: Review shows it with its saved corners and rotation, and the button reads "Save changes".
+- [ ] Move a corner, Save changes: the gallery still has one scan, showing the change.
+- [ ] With an unsaved scan in Review, Edit on a saved scan asks before discarding it.
+- [ ] Delete from the scan dialog asks for confirmation, and Undo in the snackbar brings it back (still editable).
+
+
+## Mobile UI simplification
+
+- [ ] Phone: the camera fills the screen with no top bar; the instruction, dots and gear are readable over a bright and a dark background.
+- [ ] The dots fill as frames are captured; TalkBack/VoiceOver reads "Frame 2 of 5, 1 captured".
+- [ ] Gear opens Settings over the camera; Auto-capture, Lens and Detail work there, and the lens is locked during a scan.
+- [ ] Review: the bottom bar (Retake, Save) stays on screen without scrolling; holding the photo shows "Original" and releasing returns to the result.
+- [ ] Corners, drag a corner, Done: the result updates. Rotate four times returns to the start. Enhance Off/Auto/Strong each change the result.
+- [ ] No sideways scrolling on Review, Gallery or the viewer.
+- [ ] Gallery: tapping a scan opens it full screen; back closes it; Download uses the format chosen in Settings.
+- [ ] Leave a scan in Review unsaved, go to Scan: "Continue unsaved scan" returns to it; the gallery shows the same.
