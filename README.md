@@ -9,7 +9,7 @@ An open-source Progressive Web App that scans printed photos without glare, in t
 1. **Capture.** Hold the phone straight over the print and press the capture button for frame 1 (the detected outline is shown as a guide). Four dots then appear on the photo, near its corners, with a circle in the center of the screen. Move the phone until the circle covers each dot; a frame is captured automatically at each one (a blurry frame is rejected and you're asked to hold still). The app tracks the photo as you move, so the dots stay on it even when part of the print leaves the screen. A light's reflection moves across the print as the viewing angle changes. The capture button always works too.
 2. **Process.** Each frame is aligned to frame 1 with a homography, refined with grid optical flow (prints are rarely perfectly flat), exposure-matched, and folded into a soft minimum: the expected darkest value at each pixel. Glare only adds light and moves between frames, so it gets almost no weight, and the soft blend avoids seams between frames.
 3. **Review.** Adjust the four corners, rotate, optionally enhance contrast, and compare with the original. Only the final unwarp re-runs on each change.
-4. **Gallery.** Saved scans stay on the device (IndexedDB) and can be shared or downloaded as PNG or JPEG.
+4. **Gallery.** Saved scans stay on the device (IndexedDB). Tap a scan to edit it again (corners, rotation, enhancement; saving updates it), share it, download it as PNG or JPEG, or delete it. Saving also puts a JPEG in the phone's photos: on Android it's downloaded (the gallery lists it under Downloads); on iPhone, "Save to Photos" in the confirmation opens the share sheet for "Save Image" (a web app can't write to Photos directly).
 
 ## Architecture
 
