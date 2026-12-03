@@ -59,10 +59,11 @@ Build an open-source Progressive Web App that removes glare from photographed pr
 - Rotate left and right by 90 degrees.
 - Optional contrast enhancement toggle using CLAHE on the L channel in Lab color space.
 - When corners, rotation or contrast change, re-run only Stage 5 (and CLAHE) on the blended image cached in the worker. Alignment and blending run once per capture.
-- Actions: Save to gallery, Retake.
+- Actions: Save to gallery, Retake. Saving also puts a JPEG copy in the phone's photos: downloaded on Android (the gallery lists downloads); on iOS the confirmation offers "Save to Photos" through the share sheet. Once saved, or when a saved scan is reopened, the action is "Save changes" and updates that scan, and Retake becomes Close.
 
 ### 3. Gallery
-- Grid of thumbnails from IndexedDB. Store the full-resolution blob, a small thumbnail and metadata (date, size, frame count) for each scan.
+- Grid of thumbnails from IndexedDB. Store the full-resolution blob, a small thumbnail and metadata (date, size, frame count) for each scan, plus its source for re-editing: the glare-free blend (PNG) and frame 1 (JPEG) at working resolution, the scan info and the edits.
+- Tapping a scan opens it with Edit, Share and Delete, plus downloads. Edit reopens it in Review with its saved corners, rotation and enhancements, as PhotoScan allows; if Review holds an unsaved scan, ask before replacing it. Scans saved before sources were stored can't be edited.
 - Share uses `navigator.share` with files after checking `navigator.canShare({ files })`, and falls back to download. Download as PNG or JPEG (quality 0.92). Delete asks for confirmation and offers undo.
 - Call `navigator.storage.persist()` after the first save and show the storage estimate. Explain in the UI that iOS may clear data for sites that aren't installed to the home screen.
 

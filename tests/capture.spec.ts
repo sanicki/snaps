@@ -158,6 +158,58 @@ test.describe('capture flow (fake camera)', () => {
     expect(listing.info.capture.frames[0]?.width).toBe(480);
   });
 
+  test('a saved scan reopens in Review, and saving changes updates it', async ({ page }) => {
+    await openCapture(page);
+    await setAutoCapture(page, false);
+    const shutter = page.getByTestId('shutter');
+    for (let n = 1; n <= 3; n++) {
+      await shutter.click();
+      await expect(page.getByTestId('frame-count')).toContainText(`${String(n)} captured`);
+      await page.waitForTimeout(600);
+    }
+    await page.getByRole('button', { name: 'Finish' }).click();
+    await expect(page).toHaveURL(/#\/review$/, { timeout: 60_000 });
+    await expect(page.getByTestId('review-result')).toBeVisible({ timeout: 15_000 });
+
+    const saveCopy = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Save to gallery' }).click();
+    await expect(page.getByTestId('snackbar')).toContainText('Saved to gallery', { timeout: 30_000 });
+    await saveCopy;
+    // Saved once: a second save updates the same scan.
+    await expect(page.getByRole('button', { name: 'Save changes' })).toBeVisible();
+
+    await page.goto('./#/gallery');
+    const item = page.getByTestId('gallery-item');
+    await expect(item).toHaveCount(1);
+    const size = async (): Promise<number[]> =>
+      /(\d+) by (\d+)$/.exec((await item.getAttribute('aria-label')) ?? '')?.slice(1).map(Number) ?? [];
+    const [w0, h0] = await size();
+    await item.click();
+    // Review still holds this scan (already saved), so no discard prompt.
+    await page.getByTestId('scan-dialog').getByRole('button', { name: 'Edit' }).click();
+    await expect(page).toHaveURL(/#\/review$/);
+    await expect(page.getByRole('button', { name: 'Save changes' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Close' })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Rotate right' }).click();
+    await expect(page.getByText('Updating…')).toHaveCount(0, { timeout: 15_000 });
+    const saveAgain = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Save changes' }).click();
+    await expect(page.getByTestId('snackbar')).toContainText('Changes saved', { timeout: 30_000 });
+    await saveAgain;
+
+    await page.goto('./#/gallery');
+    await expect(item).toHaveCount(1);
+    expect(await size()).toEqual([h0, w0]);
+
+    // Reopening survives a reload (the draft keeps which scan is being edited).
+    await item.click();
+    await page.getByTestId('scan-dialog').getByRole('button', { name: 'Edit' }).click();
+    await expect(page.getByRole('button', { name: 'Save changes' })).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Save changes' })).toBeVisible({ timeout: 15_000 });
+  });
+
   for (const colorScheme of ['light', 'dark'] as const) {
     test(`live capture view has no axe violations (${colorScheme}) @a11y`, async ({ page }) => {
       await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });

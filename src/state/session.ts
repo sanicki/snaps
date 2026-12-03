@@ -7,12 +7,16 @@ import { useEffect, useState } from 'preact/hooks';
 import { frameQuad } from '../cv/geometry.ts';
 import type { ProcessedResponse } from '../cv/protocol.ts';
 import { getCvClient } from '../lib/cv-client.ts';
+import { toJpeg } from '../gallery/export.ts';
 import { clearDraft, loadDraft, saveDraft, saveDraftEdits } from '../storage/draft.ts';
-import type { Edits, ScanInfo } from '../storage/schema.ts';
+import { loadScanSource } from '../storage/gallery.ts';
+import type { Edits, ScanInfo, ScanSource } from '../storage/schema.ts';
 
 export interface ScanResult {
   readonly info: ScanInfo;
   readonly initialEdits: Edits;
+  /** The saved scan being edited, if any: saving updates it instead of adding one. */
+  readonly scanId?: string;
 }
 
 type Listener = (result: ScanResult | undefined) => void;
@@ -85,6 +89,64 @@ export function updateEdits(edits: Edits): void {
   draftWrite = draftWrite.then(() => saveDraftEdits(edits)).catch(() => undefined);
 }
 
+/** True when Review holds a scan that hasn't been saved to the gallery (opening another would drop it). */
+export async function hasUnsavedScan(): Promise<boolean> {
+  if (current) return current.scanId === undefined;
+  await draftWrite;
+  const draft = await loadDraft();
+  return draft !== undefined && draft.scanId === undefined;
+}
+
+/**
+ * Reopens a saved scan in Review: loads its source into the worker and makes
+ * it the current scan (persisted as the draft, so a refresh keeps it).
+ * Returns false if the scan has no stored source.
+ */
+export async function openSavedScan(id: string): Promise<boolean> {
+  const source = await loadScanSource(id);
+  if (!source) return false;
+  const [blended, reference] = await Promise.all([createImageBitmap(source.blended), createImageBitmap(source.reference)]);
+  await getCvClient().loadResult(blended, reference);
+  publish({ info: source.info, initialEdits: source.edits, scanId: id });
+  draftWrite = draftWrite
+    .then(() =>
+      saveDraft({ version: 1, blended: source.blended, reference: source.reference, info: source.info, edits: source.edits, savedAt: Date.now(), scanId: id }),
+    )
+    .catch((error: unknown) => {
+      console.warn('[draft] could not be saved', error);
+    });
+  return true;
+}
+
+/**
+ * What to store with a saved scan so it can be reopened: the current
+ * draft's images (frame 1 as JPEG, it's only for before/after) with `edits`.
+ * Undefined if the draft couldn't be stored.
+ */
+export async function currentSource(edits: Edits): Promise<ScanSource | undefined> {
+  await draftWrite;
+  const draft = await loadDraft();
+  // A failed draft write could leave the previous scan's draft behind.
+  if (!draft || !current || JSON.stringify(draft.info) !== JSON.stringify(current.info)) return undefined;
+  const reference = draft.reference.type === 'image/jpeg' ? draft.reference : await toJpeg(draft.reference, 0.9);
+  return { version: 1, blended: draft.blended, reference, info: draft.info, edits };
+}
+
+/**
+ * Records that the current scan is now saved as `id`, so the next save
+ * updates it. Doesn't notify listeners (Review keeps its edits).
+ */
+export function markSaved(id: string): void {
+  if (!current) return;
+  current = { ...current, scanId: id };
+  draftWrite = draftWrite
+    .then(async () => {
+      const draft = await loadDraft();
+      if (draft) await saveDraft({ ...draft, scanId: id });
+    })
+    .catch(() => undefined);
+}
+
 /** Restores the stored draft into the worker and session, if there is one. */
 export async function restoreDraft(): Promise<ScanResult | undefined> {
   if (current) return current;
@@ -96,7 +158,11 @@ export async function restoreDraft(): Promise<ScanResult | undefined> {
   // variable changes across the awaits above).
   const arrived = getScanResult();
   if (arrived) return arrived;
-  publish({ info: draft.info, initialEdits: { ...draft.edits, autoLevels: draft.edits.autoLevels ?? true } });
+  publish({
+    info: draft.info,
+    initialEdits: { ...draft.edits, autoLevels: draft.edits.autoLevels ?? true },
+    ...(draft.scanId ? { scanId: draft.scanId } : {}),
+  });
   return getScanResult();
 }
 

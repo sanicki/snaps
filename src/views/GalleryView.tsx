@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { downloadBlob, encodeAs, exportFileName, formatBytes, shareOrDownload, type ExportFormat } from '../gallery/export.ts';
 import { routeHref } from '../router.ts';
+import { hasUnsavedScan, openSavedScan } from '../state/session.ts';
 import { deleteScan, listScans, loadScanImage, saveScan, storageInfo, type StorageInfo } from '../storage/gallery.ts';
 import type { GalleryMeta } from '../storage/schema.ts';
 import { announce } from '../ui/announcer.ts';
@@ -33,6 +34,8 @@ export function GalleryView({ focusTitle }: { readonly focusTitle: boolean }) {
   const [storage, setStorage] = useState<StorageInfo | undefined>();
   const [selected, setSelected] = useState<GalleryMeta | undefined>();
   const [confirming, setConfirming] = useState<GalleryMeta | undefined>();
+  // A saved scan to open in Review once the user agrees to drop the unsaved one there.
+  const [replacing, setReplacing] = useState<GalleryMeta | undefined>();
   const thumbs = useThumbnailUrls(items ?? []);
 
   const refresh = useCallback(async () => {
@@ -65,6 +68,19 @@ export function GalleryView({ focusTitle }: { readonly focusTitle: boolean }) {
     });
   };
 
+  const openInReview = async (meta: GalleryMeta): Promise<void> => {
+    setReplacing(undefined);
+    setSelected(undefined);
+    announce('Opening the scan for editing');
+    if (await openSavedScan(meta.id)) location.hash = routeHref('review');
+    else showSnackbar("This scan was saved before editing was possible, so it can't be adjusted.");
+  };
+
+  const edit = async (meta: GalleryMeta): Promise<void> => {
+    if (await hasUnsavedScan()) setReplacing(meta);
+    else await openInReview(meta);
+  };
+
   return (
     <section class="view" aria-labelledby="gallery-title">
       <div id="gallery-title">
@@ -86,6 +102,8 @@ export function GalleryView({ focusTitle }: { readonly focusTitle: boolean }) {
           </a>
         </div>
       ) : (
+        <>
+        <p class="body-medium on-surface-variant">Tap a scan to edit, share or delete it.</p>
         <ul class="gallery-grid" aria-label={`${String(items.length)} saved ${items.length === 1 ? 'scan' : 'scans'}`}>
           {items.map((meta) => (
             <li key={meta.id}>
@@ -93,6 +111,7 @@ export function GalleryView({ focusTitle }: { readonly focusTitle: boolean }) {
                 type="button"
                 class="gallery-item state-layer"
                 aria-label={`${scanLabel(meta)}, ${String(meta.width)} by ${String(meta.height)}`}
+                title="Open to edit, share or delete"
                 data-testid="gallery-item"
                 onClick={() => {
                   setSelected(meta);
@@ -104,6 +123,7 @@ export function GalleryView({ focusTitle }: { readonly focusTitle: boolean }) {
             </li>
           ))}
         </ul>
+        </>
       )}
 
       <aside class="card card-filled storage-card" aria-labelledby="storage-note-title">
@@ -134,7 +154,45 @@ export function GalleryView({ focusTitle }: { readonly focusTitle: boolean }) {
         onDelete={(meta) => {
           setConfirming(meta);
         }}
+        onEdit={(meta) => void edit(meta)}
       />
+
+      <Dialog
+        open={replacing !== undefined}
+        onClose={() => {
+          setReplacing(undefined);
+        }}
+        labelledBy="confirm-replace-title"
+        describedBy="confirm-replace-text"
+        testId="confirm-replace"
+      >
+        <h2 id="confirm-replace-title" class="headline-small">
+          Discard the unsaved scan?
+        </h2>
+        <p id="confirm-replace-text" class="body-medium on-surface-variant">
+          Review has a scan you haven't saved. Editing this one replaces it.
+        </p>
+        <div class="dialog__actions">
+          <button
+            type="button"
+            class="btn btn-text state-layer"
+            onClick={() => {
+              setReplacing(undefined);
+            }}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            class="btn btn-filled state-layer"
+            onClick={() => {
+              if (replacing) void openInReview(replacing);
+            }}
+          >
+            Discard and edit
+          </button>
+        </div>
+      </Dialog>
 
       <Dialog
         open={confirming !== undefined}
@@ -181,10 +239,11 @@ interface ScanDialogProps {
   readonly meta: GalleryMeta | undefined;
   readonly onClose: () => void;
   readonly onDelete: (meta: GalleryMeta) => void;
+  readonly onEdit: (meta: GalleryMeta) => void;
 }
 
 /** A saved scan with its export actions. */
-function ScanDialog({ meta, onClose, onDelete }: ScanDialogProps) {
+function ScanDialog({ meta, onClose, onDelete, onEdit }: ScanDialogProps) {
   const [url, setUrl] = useState<string | undefined>();
   const image = useRef<Blob | undefined>(undefined);
   const [busy, setBusy] = useState(false);
@@ -247,17 +306,26 @@ function ScanDialog({ meta, onClose, onDelete }: ScanDialogProps) {
             {String(meta.width)}×{String(meta.height)} · {formatBytes(meta.bytes)} · {String(meta.frameCount)} frames
           </p>
           <div class="dialog__actions dialog__actions--wrap">
-            <button type="button" class="btn btn-filled state-layer" aria-disabled={!url || busy} onClick={() => void exportAs('png', true)}>
+            {meta.editable === true && (
+              <button
+                type="button"
+                class="btn btn-filled state-layer"
+                onClick={() => {
+                  onEdit(meta);
+                }}
+              >
+                <Icon name="edit" />
+                Edit
+              </button>
+            )}
+            <button
+              type="button"
+              class={`btn ${meta.editable === true ? 'btn-tonal' : 'btn-filled'} state-layer`}
+              aria-disabled={!url || busy}
+              onClick={() => void exportAs('png', true)}
+            >
               <Icon name="share" />
               Share
-            </button>
-            <button type="button" class="btn btn-tonal state-layer" aria-disabled={!url || busy} onClick={() => void exportAs('png', false)}>
-              <Icon name="download" />
-              Download PNG
-            </button>
-            <button type="button" class="btn btn-tonal state-layer" aria-disabled={!url || busy} onClick={() => void exportAs('jpeg', false)}>
-              <Icon name="download" />
-              Download JPEG
             </button>
             <button
               type="button"
@@ -268,6 +336,16 @@ function ScanDialog({ meta, onClose, onDelete }: ScanDialogProps) {
             >
               <Icon name="delete" />
               Delete
+            </button>
+          </div>
+          <div class="dialog__actions dialog__actions--wrap">
+            <button type="button" class="btn btn-text state-layer" aria-disabled={!url || busy} onClick={() => void exportAs('png', false)}>
+              <Icon name="download" />
+              Download PNG
+            </button>
+            <button type="button" class="btn btn-text state-layer" aria-disabled={!url || busy} onClick={() => void exportAs('jpeg', false)}>
+              <Icon name="download" />
+              Download JPEG
             </button>
             <button type="button" class="btn btn-text state-layer" onClick={onClose}>
               Close

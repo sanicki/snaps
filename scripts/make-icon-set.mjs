@@ -28,6 +28,7 @@ const ICONS = [
   'share',
   'download',
   'delete',
+  'edit',
 ];
 
 const pkgDir = process.argv[2];

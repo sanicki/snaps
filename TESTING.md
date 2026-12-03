@@ -123,3 +123,10 @@ On an Android phone and an iPhone, with real glossy prints (one with a ceiling l
 - [ ] Android: Save to gallery also downloads a JPEG; it appears in the phone's gallery or Google Photos under Downloads.
 - [ ] iPhone: Save to gallery shows "Save to Photos"; tapping it opens the share sheet, and "Save Image" puts the scan in Photos.
 
+## Re-editing and deleting saved scans
+
+- [ ] Save a scan, open it in the gallery, tap Edit: Review shows it with its saved corners and rotation, and the button reads "Save changes".
+- [ ] Move a corner, Save changes: the gallery still has one scan, showing the change.
+- [ ] With an unsaved scan in Review, Edit on a saved scan asks before discarding it.
+- [ ] Delete from the scan dialog asks for confirmation, and Undo in the snackbar brings it back (still editable).
+

@@ -5,8 +5,8 @@ import { CvError, getCvClient, type RenderOptions, type RenderedImage } from '..
 import { CompareSlider } from '../review/CompareSlider.tsx';
 import { CornerEditor } from '../review/CornerEditor.tsx';
 import { routeHref } from '../router.ts';
-import { discardScan, reloadIntoWorker, restoreDraft, updateEdits, useScanResult, type ScanResult } from '../state/session.ts';
-import { newScanId, requestPersistence, saveScan } from '../storage/gallery.ts';
+import { currentSource, discardScan, markSaved, reloadIntoWorker, restoreDraft, updateEdits, useScanResult, type ScanResult } from '../state/session.ts';
+import { getScanMeta, newScanId, requestPersistence, saveScan } from '../storage/gallery.ts';
 import { DEVICE_COPY_QUALITY, downloadBlob, exportFileName, isIOS, shareOrDownload, toJpeg } from '../gallery/export.ts';
 import type { Edits } from '../storage/schema.ts';
 import { announce } from '../ui/announcer.ts';
@@ -85,7 +85,7 @@ export function ReviewView({ focusTitle }: { readonly focusTitle: boolean }) {
         <ViewTitle focusOnMount={focusTitle}>Review and adjust</ViewTitle>
       </div>
       {result ? (
-        <ReviewEditor key={result.info.durationMs + result.info.width} result={result} />
+        <ReviewEditor key={`${result.scanId ?? 'new'}-${String(result.info.durationMs)}-${String(result.info.width)}`} result={result} />
       ) : restoring ? (
         <p class="body-medium on-surface-variant">Restoring your scan…</p>
       ) : (
@@ -117,6 +117,9 @@ function ReviewEditor({ result }: { readonly result: ScanResult }) {
   const [previewSize, setPreviewSize] = useState<{ width: number; height: number } | undefined>();
   const [updating, setUpdating] = useState(false);
   const [saving, setSaving] = useState(false);
+  // The saved scan this is (reopened from the gallery, or saved once already):
+  // saving again updates it.
+  const [savedId, setSavedId] = useState(result.scanId);
   const [error, setError] = useState<string | undefined>();
   const generation = useRef(0);
 
@@ -179,7 +182,7 @@ function ReviewEditor({ result }: { readonly result: ScanResult }) {
   const save = async (): Promise<void> => {
     if (saving) return;
     setSaving(true);
-    announce('Saving to gallery');
+    announce(savedId ? 'Saving changes' : 'Saving to gallery');
     try {
       const base = {
         source: 'result' as const,
@@ -190,11 +193,14 @@ function ReviewEditor({ result }: { readonly result: ScanResult }) {
       };
       const full = await renderWithRecovery({ ...base, format: 'image/png' });
       const thumb = await renderWithRecovery({ ...base, format: 'image/jpeg', quality: 0.8, maxEdge: 360 });
-      const id = newScanId();
+      const existing = savedId ? await getScanMeta(savedId) : undefined;
+      const id = existing?.id ?? newScanId();
+      const source = await currentSource(edits);
       await saveScan({
+        ...(source ? { source } : {}),
         meta: {
           id,
-          createdAt: Date.now(),
+          createdAt: existing?.createdAt ?? Date.now(),
           width: full.width,
           height: full.height,
           frameCount: info.accepted.length,
@@ -205,6 +211,9 @@ function ReviewEditor({ result }: { readonly result: ScanResult }) {
         image: full.blob,
       });
       void requestPersistence();
+      markSaved(id);
+      setSavedId(id);
+      const savedText = existing ? 'Changes saved' : 'Saved to gallery';
       // Also put a copy where the phone's photos are. A web app can't write
       // to the camera roll itself: on Android a downloaded image shows up in
       // the gallery (Downloads); on iOS only the share sheet's "Save Image"
@@ -212,7 +221,7 @@ function ReviewEditor({ result }: { readonly result: ScanResult }) {
       const fileName = exportFileName(new Date(), 'jpeg');
       const copy = await toJpeg(full.blob, DEVICE_COPY_QUALITY);
       if (isIOS()) {
-        showSnackbar('Saved to gallery', {
+        showSnackbar(savedText, {
           label: 'Save to Photos',
           run: () => {
             void shareOrDownload(copy, fileName);
@@ -220,7 +229,7 @@ function ReviewEditor({ result }: { readonly result: ScanResult }) {
         });
       } else {
         downloadBlob(copy, fileName);
-        showSnackbar('Saved to gallery and your photos (Downloads)', {
+        showSnackbar(`${savedText} and to your photos (Downloads)`, {
           label: 'View',
           run: () => {
             location.hash = routeHref('gallery');
@@ -238,7 +247,8 @@ function ReviewEditor({ result }: { readonly result: ScanResult }) {
 
   const note = rejectedNote(result);
   const firstFrame = getCaptureLog().frames[0];
-  const lowResolution = firstFrame !== undefined && firstFrame.width * firstFrame.height < LOW_RESOLUTION_PIXELS;
+  // The capture log describes the latest capture, not a reopened saved scan.
+  const lowResolution = result.scanId === undefined && firstFrame !== undefined && firstFrame.width * firstFrame.height < LOW_RESOLUTION_PIXELS;
   return (
     <>
       {lowResolution && (
@@ -353,14 +363,15 @@ function ReviewEditor({ result }: { readonly result: ScanResult }) {
           type="button"
           class="btn btn-outlined state-layer"
           onClick={() => {
+            // A saved scan is kept: closing only leaves the editor.
             void discardScan().then(() => {
-              announce('Scan discarded');
+              announce(savedId ? 'Closed' : 'Scan discarded');
             });
-            location.hash = routeHref('capture');
+            location.hash = routeHref(result.scanId ? 'gallery' : 'capture');
           }}
         >
-          <Icon name="refresh" />
-          Retake
+          <Icon name={result.scanId ? 'close' : 'refresh'} />
+          {result.scanId ? 'Close' : 'Retake'}
         </button>
         <button
           type="button"
@@ -369,7 +380,7 @@ function ReviewEditor({ result }: { readonly result: ScanResult }) {
           onClick={() => void save()}
         >
           <Icon name="save" />
-          {saving ? 'Saving…' : 'Save to gallery'}
+          {saving ? 'Saving…' : savedId ? 'Save changes' : 'Save to gallery'}
         </button>
       </div>
     </>

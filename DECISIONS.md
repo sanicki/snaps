@@ -176,3 +176,11 @@ The user's raw frames (a dark print, about 14% of the photo, on a wood table) sh
   - Android and desktop: downloaded. Android's gallery and Google Photos list downloaded images (Downloads).
   - iOS: a download goes to Files, and the share sheet needs a fresh tap (the render takes too long for the save tap's activation to last). So the confirmation offers "Save to Photos", which opens the share sheet for "Save Image".
 
+## Re-editing saved scans; making delete findable
+
+- **Re-editing:** saving stored only the final image, so a saved scan couldn't be adjusted. Each save now also stores its source in a third IndexedDB database (`snaps-gallery-sources`), reusing what the Review draft already keeps: the blend (PNG), frame 1 (JPEG 0.9; it's only for before/after), the scan info and the edits. This is roughly 5–10 MB per scan at High; the final image alone is smaller.
+- **Edit** reopens a scan through the same path as restoring a draft (`load-result` into the worker). The draft records which scan is being edited, so a reload keeps it. Saving then updates that scan in place, keeping its date. A new scan also switches to "Save changes" after its first save, so saving twice doesn't create a duplicate. Retake becomes Close for a reopened scan, and leaves the saved scan alone.
+- If Review holds an unsaved scan, Edit asks before discarding it.
+- Scans saved earlier have no source; Edit isn't shown for them.
+- **Delete was only reachable from the scan dialog**, among five same-weight buttons. The dialog now leads with Edit, Share and Delete, with the downloads as smaller text buttons, and the grid says "Tap a scan to edit, share or delete it." The larger gallery redesign (full-screen viewer) is part of the pending mobile UI simplification.
+
