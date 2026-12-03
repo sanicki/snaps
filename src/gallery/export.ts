@@ -53,8 +53,8 @@ export async function toJpeg(blob: Blob, quality = 0.92): Promise<Blob> {
   });
 }
 
-export async function encodeAs(blob: Blob, format: ExportFormat): Promise<Blob> {
-  return format === 'png' ? blob : toJpeg(blob);
+export async function encodeAs(blob: Blob, format: ExportFormat, quality = 0.92): Promise<Blob> {
+  return format === 'png' ? blob : toJpeg(blob, quality);
 }
 
 export function downloadBlob(blob: Blob, fileName: string): void {

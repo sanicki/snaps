@@ -1,6 +1,6 @@
 /** Saved scans: metadata + thumbnail in one database, full images in another. */
 import { createStore, del, entries, get, set } from 'idb-keyval';
-import { IMAGES_DB, IMAGES_STORE, META_DB, META_STORE, SOURCES_DB, SOURCES_STORE, type GalleryMeta, type ScanSource } from './schema.ts';
+import { IMAGES_DB, IMAGES_STORE, META_DB, META_STORE, SOURCES_DB, SOURCES_STORE, type GalleryMeta, type PhotosCopy, type ScanSource } from './schema.ts';
 
 const meta = createStore(META_DB, META_STORE);
 const images = createStore(IMAGES_DB, IMAGES_STORE);
@@ -25,6 +25,15 @@ export async function saveScan(scan: SavedScan): Promise<void> {
   await set(scan.meta.id, scan.image, images);
   await set(scan.meta.id, { ...scan.meta, editable: scan.source !== undefined }, meta);
   if (!scan.source) await del(scan.meta.id, sources);
+}
+
+/** Records that a copy of the scan was put in the device's photos or downloads. */
+export async function markCopied(id: string, to: PhotosCopy['to'], now = Date.now()): Promise<GalleryMeta | undefined> {
+  const current = await get<GalleryMeta>(id, meta);
+  if (!current) return undefined;
+  const updated: GalleryMeta = { ...current, copiedTo: { to, at: now } };
+  await set(id, updated, meta);
+  return updated;
 }
 
 export async function getScanMeta(id: string): Promise<GalleryMeta | undefined> {

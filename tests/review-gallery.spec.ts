@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { fakeSavePicker, pickedFiles } from './save-picker.ts';
 import { seedScans } from './seed.ts';
 
 const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
@@ -48,7 +49,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expectNoAxeViolations(page);
     });
 
-    test('Gallery, scan dialog and delete confirmation have no axe violations @a11y', async ({ page }) => {
+    test('My scans, scan dialog and delete confirmation have no axe violations @a11y', async ({ page }) => {
       await openSeeded(page, 'gallery');
       await expect(page.getByTestId('gallery-item')).toHaveCount(3);
       await expectNoAxeViolations(page);
@@ -128,6 +129,40 @@ test.describe('review behavior', () => {
   });
 });
 
+test.describe('iPhone: Save to Photos through the share sheet', () => {
+  test.use({
+    userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
+  });
+
+  test('Review asks for one more tap, then opens the share sheet', async ({ page }) => {
+    await page.addInitScript(() => {
+      const shared: { name: string; type: string }[] = [];
+      (window as unknown as { __shared: typeof shared }).__shared = shared;
+      Object.assign(navigator, {
+        canShare: () => true,
+        share: (data: { files: File[] }) => {
+          for (const f of data.files) shared.push({ name: f.name, type: f.type });
+          return Promise.resolve();
+        },
+      });
+    });
+    await openSeeded(page, 'review');
+    await waitForReview(page);
+    await page.getByRole('button', { name: 'Save to Photos' }).click();
+    const prompt = page.getByTestId('share-prompt');
+    await expect(prompt).toBeVisible({ timeout: 30_000 });
+    await expect(prompt).toContainText('then choose Save Image');
+    await expectNoAxeViolations(page);
+    await prompt.getByRole('button', { name: 'Save to Photos' }).click();
+    await expect(prompt).toBeHidden();
+    await expect(page.getByTestId('snackbar')).toContainText('Saved to your Photos');
+    const shared = await page.evaluate(() => (window as unknown as { __shared: { name: string; type: string }[] }).__shared);
+    expect(shared).toEqual([{ name: expect.stringMatching(/\.jpg$/), type: 'image/jpeg' }]);
+    await page.goto('./#/gallery');
+    await expect(page.getByTestId('gallery-item').first()).toContainText('In your Photos');
+  });
+});
+
 test.describe('gallery behavior', () => {
   test('deleting asks first and can be undone', async ({ page }) => {
     await openSeeded(page, 'gallery');
@@ -149,27 +184,58 @@ test.describe('gallery behavior', () => {
     await expect(items).toHaveCount(3);
   });
 
-  test('downloads in the format chosen in settings, and Share falls back to a download', async ({ page }) => {
+  test('Save to Photos uses the save picker at Pictures, in the format from settings', async ({ page }) => {
+    await fakeSavePicker(page);
     await openSeeded(page, 'gallery');
+    const item = page.getByTestId('gallery-item').first();
     const dialog = page.getByTestId('scan-dialog');
-    for (const [format, name, ext] of [
-      ['JPEG (smaller)', 'Download JPEG', 'jpg'],
-      ['PNG (lossless, larger)', 'Download PNG', 'png'],
-    ] as const) {
-      await page.getByTestId('settings-button').click();
-      await page.getByTestId('settings').getByRole('radio', { name: format }).check();
-      await page.getByRole('button', { name: 'Close settings' }).click();
-      await page.getByTestId('gallery-item').first().click();
-      await expect(dialog.getByRole('img')).toBeVisible();
-      const download = page.waitForEvent('download');
-      await dialog.getByRole('button', { name }).click();
-      expect((await download).suggestedFilename()).toMatch(new RegExp(`^snaps-\\d{8}-\\d{6}\\.${ext}$`));
-      if (ext === 'jpg') await dialog.getByRole('button', { name: 'Close' }).click();
-    }
-    // Desktop Chromium can't share files, so Share downloads instead.
-    const shared = page.waitForEvent('download');
-    await dialog.getByRole('button', { name: 'Share' }).click();
-    expect((await shared).suggestedFilename()).toMatch(/\.png$/);
+    await expect(item).toContainText('Not in your Photos yet');
+
+    await page.getByTestId('settings-button').click();
+    await page.getByTestId('settings').getByRole('radio', { name: 'PNG (lossless, larger)' }).check();
+    await page.getByRole('button', { name: 'Close settings' }).click();
+
+    await item.click();
+    await expect(dialog.getByRole('img')).toBeVisible();
+    await expect(dialog.getByText('Not in your Photos yet')).toBeVisible();
+    await dialog.getByRole('button', { name: 'Save to Photos' }).click();
+    await expect(dialog.getByText('In your Photos')).toBeVisible();
+    expect(await pickedFiles(page)).toEqual([
+      expect.objectContaining({ startIn: 'pictures', type: 'image/png', suggestedName: expect.stringMatching(/^snaps-\d{8}-\d{6}\.png$/) }),
+    ]);
+    // The status sticks, in the grid too.
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(item).toContainText('In your Photos');
+    await page.reload();
+    await expect(page.getByTestId('gallery-item').first()).toContainText('In your Photos');
+  });
+
+  test('a cancelled save picker leaves the scan not in Photos', async ({ page }) => {
+    await fakeSavePicker(page, 'cancel');
+    await openSeeded(page, 'gallery');
+    await page.getByTestId('gallery-item').first().click();
+    const dialog = page.getByTestId('scan-dialog');
+    await expect(dialog.getByRole('img')).toBeVisible();
+    await dialog.getByRole('button', { name: 'Save to Photos' }).click();
+    await expect(page.getByTestId('live-region')).toHaveText('Not saved to Photos');
+    await expect(dialog.getByText('Not in your Photos yet')).toBeVisible();
+  });
+
+  test('without a save picker, Save to Photos downloads, and Send falls back to a download', async ({ page }) => {
+    await fakeSavePicker(page, 'none');
+    await openSeeded(page, 'gallery');
+    await page.getByTestId('gallery-item').first().click();
+    const dialog = page.getByTestId('scan-dialog');
+    await expect(dialog.getByRole('img')).toBeVisible();
+    const download = page.waitForEvent('download');
+    await dialog.getByRole('button', { name: 'Save to Photos' }).click();
+    expect((await download).suggestedFilename()).toMatch(/^snaps-\d{8}-\d{6}\.jpg$/);
+    await expect(dialog.getByText('In your Downloads')).toBeVisible();
+
+    // Desktop Chromium can't share files, so Send downloads instead.
+    const sent = page.waitForEvent('download');
+    await dialog.getByRole('button', { name: 'Send to family or another app' }).click();
+    expect((await sent).suggestedFilename()).toMatch(/\.jpg$/);
   });
 
   test('settings show the storage estimate', async ({ page }) => {

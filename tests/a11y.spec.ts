@@ -4,7 +4,7 @@ import { expect, test, type Page } from '@playwright/test';
 const VIEWS = [
   { route: 'capture', title: 'Scan' },
   { route: 'review', title: 'Review' },
-  { route: 'gallery', title: 'Gallery' },
+  { route: 'gallery', title: 'My scans' },
 ] as const;
 
 const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
@@ -146,11 +146,11 @@ test.describe('shell', () => {
     await page.keyboard.press('Enter');
     await expect(page.getByRole('main')).toBeFocused();
 
-    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Scan' }).press('Enter');
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Scan', exact: true }).press('Enter');
     await expect(page).toHaveURL(/#\/capture$/);
     await expect(page.getByRole('heading', { level: 1, name: 'Scan' })).toBeFocused();
     await expect(page).toHaveTitle('Scan · Snaps');
-    await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Scan' })).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Scan', exact: true })).toHaveAttribute('aria-current', 'page');
   });
 
   test('every view reflows at 320 CSS px without horizontal scrolling @a11y', async ({ page }) => {

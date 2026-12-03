@@ -15,7 +15,7 @@ interface Destination {
  */
 export const DESTINATIONS: readonly Destination[] = [
   { route: 'capture', label: 'Scan', icon: 'photoCamera', activeIcon: 'photoCameraFilled' },
-  { route: 'gallery', label: 'Gallery', icon: 'photoLibrary', activeIcon: 'photoLibraryFilled' },
+  { route: 'gallery', label: 'My scans', icon: 'photoLibrary', activeIcon: 'photoLibraryFilled' },
 ];
 
 /** MD3 navigation bar (compact) / rail (expanded); layout lives in shell.css. */
