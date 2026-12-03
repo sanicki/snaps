@@ -5,11 +5,7 @@ import { CvError, getCvClient, type RenderOptions, type RenderedImage } from '..
 import { CornerEditor } from '../review/CornerEditor.tsx';
 import { routeHref } from '../router.ts';
 import { currentSource, discardScan, markSaved, reloadIntoWorker, restoreDraft, updateEdits, useScanResult, type ScanResult } from '../state/session.ts';
-import { getScanMeta, markCopied, newScanId, requestPersistence, saveScan } from '../storage/gallery.ts';
-import { exportFileName } from '../gallery/export.ts';
-import { encodeForPhotos, photosRoute, saveToPhotos, shareToPhotos, type PhotosOutcome } from '../gallery/photos.ts';
-import { getPhotoFormat } from '../state/preferences.ts';
-import { Dialog } from '../ui/Dialog.tsx';
+import { getScanMeta, newScanId, requestPersistence, saveScan } from '../storage/gallery.ts';
 import type { Edits } from '../storage/schema.ts';
 import { announce } from '../ui/announcer.ts';
 import { Icon } from '../ui/Icon.tsx';
@@ -140,8 +136,6 @@ function ReviewEditor({ result }: { readonly result: ScanResult }) {
   // saving again updates it.
   const [savedId, setSavedId] = useState(result.scanId);
   const [error, setError] = useState<string | undefined>();
-  // iOS: the share sheet needs a tap of its own once the image is ready.
-  const [sharePrompt, setSharePrompt] = useState<{ id: string; image: Blob; fileName: string } | undefined>();
   // One image area: the result, or the full frame with corner handles.
   // Start on the corners when the edges weren't found.
   const [mode, setMode] = useState<'result' | 'corners'>(info.cornersDetected ? 'result' : 'corners');
@@ -206,38 +200,16 @@ function ReviewEditor({ result }: { readonly result: ScanResult }) {
     announce(`Rotated to ${String(rotation)} degrees`);
   };
 
-  /** Records where the copy went and says so. */
-  const reportPhotos = async (id: string, outcome: PhotosOutcome, retry: () => void): Promise<void> => {
-    if (outcome === 'saved') {
-      await markCopied(id, 'photos');
-      showSnackbar('Saved to your Photos', { label: 'My scans', run: () => (location.hash = routeHref('gallery')) });
-    } else if (outcome === 'downloaded') {
-      await markCopied(id, 'downloads');
-      showSnackbar('Saved to your Downloads folder', { label: 'My scans', run: () => (location.hash = routeHref('gallery')) });
-    } else {
-      showSnackbar("Kept in My scans, but not in your Photos yet", { label: 'Save to Photos', run: retry });
-    }
-  };
-
   /**
-   * Saves the scan in My scans and puts a copy in the device's photos. The
-   * save picker needs this tap, so it opens first, while the scan renders.
+   * Adds the scan to My Scans, or updates it there once it's been added (or
+   * when a saved scan was reopened). Saving a copy to the device is done
+   * from My Scans.
    */
   const save = async (): Promise<void> => {
     if (saving) return;
     setSaving(true);
-    announce('Saving to your Photos');
-    const format = getPhotoFormat();
-    const fileName = exportFileName(new Date(), format);
-    const route = photosRoute();
-    let deliver: (image: Blob) => void = () => undefined;
-    let fail: (error: unknown) => void = () => undefined;
-    const forPhotos = new Promise<Blob>((resolve, reject) => {
-      deliver = resolve;
-      fail = reject;
-    });
-    const photos = route === 'share' ? undefined : saveToPhotos(forPhotos, fileName, format);
-    photos?.catch(() => undefined);
+    const updating = savedId !== undefined;
+    announce(updating ? 'Updating My Scans' : 'Adding to My Scans');
     try {
       const base = {
         source: 'result' as const,
@@ -247,13 +219,12 @@ function ReviewEditor({ result }: { readonly result: ScanResult }) {
         autoLevels: edits.autoLevels ?? true,
       };
       const full = await renderWithRecovery({ ...base, format: 'image/png' });
-      const copy = encodeForPhotos(full.blob, format);
-      copy.then(deliver, fail);
       const thumb = await renderWithRecovery({ ...base, format: 'image/jpeg', quality: 0.8, maxEdge: 360 });
       const existing = savedId ? await getScanMeta(savedId) : undefined;
       const id = existing?.id ?? newScanId();
       const source = await currentSource(edits);
-      // Saved again with edits: any earlier copy in Photos is out of date.
+      // Saved again with edits: any copy saved to the device is out of date,
+      // so the new meta has no copy status.
       await saveScan({
         ...(source ? { source } : {}),
         meta: {
@@ -271,14 +242,11 @@ function ReviewEditor({ result }: { readonly result: ScanResult }) {
       void requestPersistence();
       markSaved(id);
       setSavedId(id);
-      const image = await copy;
-      const retry = (): void => {
-        void saveToPhotos(Promise.resolve(image), fileName, format).then((o) => reportPhotos(id, o, retry));
-      };
-      if (photos) await reportPhotos(id, await photos, retry);
-      else setSharePrompt({ id, image, fileName });
+      showSnackbar(existing ? 'My Scans updated' : 'Added to My Scans', {
+        label: 'View',
+        run: () => (location.hash = routeHref('gallery')),
+      });
     } catch (e) {
-      fail(e);
       const message = `Saving failed: ${e instanceof Error ? e.message : String(e)}`;
       setError(message);
       announce(message);
@@ -453,56 +421,10 @@ function ReviewEditor({ result }: { readonly result: ScanResult }) {
           {result.scanId ? 'Close' : 'Retake'}
         </button>
         <button type="button" class="btn btn-filled state-layer" aria-disabled={saving} onClick={() => void save()}>
-          <Icon name="addPhotoAlternate" />
-          {saving ? 'Saving…' : 'Save to Photos'}
+          <Icon name={savedId ? 'save' : 'photoLibrary'} />
+          {saving ? 'Saving…' : savedId ? 'Update My Scans' : 'Add to My Scans'}
         </button>
       </div>
-
-      <Dialog
-        open={sharePrompt !== undefined}
-        onClose={() => {
-          setSharePrompt(undefined);
-        }}
-        labelledBy="share-prompt-title"
-        describedBy="share-prompt-text"
-        testId="share-prompt"
-      >
-        <h2 id="share-prompt-title" class="headline-small">
-          One more step
-        </h2>
-        <p id="share-prompt-text" class="body-medium on-surface-variant">
-          Tap <strong>Save to Photos</strong> below, then choose <strong>Save Image</strong>.
-        </p>
-        <div class="dialog__actions">
-          <button
-            type="button"
-            class="btn btn-text state-layer"
-            onClick={() => {
-              setSharePrompt(undefined);
-              showSnackbar('Kept in My scans, but not in your Photos yet');
-            }}
-          >
-            Not now
-          </button>
-          <button
-            type="button"
-            class="btn btn-filled state-layer"
-            onClick={() => {
-              const prompt = sharePrompt;
-              if (!prompt) return;
-              setSharePrompt(undefined);
-              void shareToPhotos(prompt.image, prompt.fileName).then((outcome) =>
-                reportPhotos(prompt.id, outcome, () => {
-                  setSharePrompt(prompt);
-                }),
-              );
-            }}
-          >
-            <Icon name="addPhotoAlternate" />
-            Save to Photos
-          </button>
-        </div>
-      </Dialog>
     </>
   );
 }

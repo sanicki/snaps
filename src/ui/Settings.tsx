@@ -192,7 +192,7 @@ function SettingsDialog({ open, onClose, capture }: { readonly open: boolean; re
 
       <fieldset class="settings__section">
         <legend class="title-small">Photo format</legend>
-        <p class="body-small on-surface-variant">For Save to Photos and Send.</p>
+        <p class="body-small on-surface-variant">For Save and Share in My Scans.</p>
         {(['jpeg', 'png'] as const satisfies readonly ExportFormat[]).map((f) => (
           <label key={f} class="radio state-layer">
             <input

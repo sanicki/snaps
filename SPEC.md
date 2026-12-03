@@ -41,7 +41,7 @@ Build an open-source Progressive Web App that removes glare from photographed pr
 ## Design system (Material Design 3)
 - Define tokens as CSS custom properties: `primary`, `on-primary`, `primary-container`, `on-primary-container`, `secondary`, `on-secondary`, `surface`, `surface-container-lowest` through `surface-container-highest`, `on-surface`, `on-surface-variant`, `outline`, `outline-variant`, `error`, `on-error`, `scrim`. Generate light and dark sets from the seed color in `brand.ts`.
 - Theme follows `prefers-color-scheme` by default. Settings offers Match the device, Light and Dark, and the choice persists.
-- One settings panel (a gear button on every view) holds the camera settings (auto-capture, lens, detail), theme, photo format, the storage estimate and diagnostics. Navigation has two destinations: Scan and My scans (the in-app gallery; the name says the scans are the app's, not the phone's photos). Review opens from either and has a back button instead of the navigation bar.
+- One settings panel (a gear button on every view) holds the camera settings (auto-capture, lens, detail), theme, photo format, the storage estimate and diagnostics. Navigation has two destinations: Scan and My Scans (the in-app gallery; the name says the scans are the app's, not the phone's photos). Review opens from either and has a back button instead of the navigation bar.
 - Use the MD3 type scale, an 8dp spacing grid (4dp for fine adjustments), tonal elevation, and state layers for hover, focus-visible and pressed. Every touch target is at least 48x48dp.
 - Define motion as duration and easing tokens. All transitions use them, and every duration becomes 0 under `prefers-reduced-motion: reduce`.
 
@@ -58,21 +58,21 @@ Build an open-source Progressive Web App that removes glare from photographed pr
 ### 2. Review and Adjust
 - The photo is shown once: the result, or, in Corners mode, frame 1 with the corner handles. Pressing and holding the result (or the Original toggle) shows frame 1 for comparison. Starts in Corners mode when the edges weren't found.
 - Four corner handles that work with pointer drag and with the keyboard: each handle is focusable, arrow keys move it 1px at output scale, Shift+arrow moves it 10px. Each handle has an accessible name such as "Top-left corner" and announces its position. Show a magnifier loupe while dragging.
-- Rotate left and right by 90 degrees.
+- Rotate by 90 degrees (one button, clockwise; four presses go all the way round).
 - Enhance: Off, Auto (auto levels) or Strong (auto levels plus CLAHE on the L channel in Lab color space), as one segmented control.
 - When corners, rotation or contrast change, re-run only Stage 5 (and CLAHE) on the blended image cached in the worker. Alignment and blending run once per capture.
-- Actions, pinned to the bottom of the screen: Save to Photos, Retake. Save to Photos stores the scan in My scans and puts a copy (JPEG at 0.95, or PNG, per settings) in the device's photos:
-  - Where `showSaveFilePicker` exists (Chrome on Android and desktop): the save dialog, opened at Pictures (`startIn: 'pictures'`), called straight from the tap since it needs user activation; the scan renders meanwhile.
-  - iPhone and iPad: a "One more step" dialog whose button opens the share sheet ("Save Image"), since the share sheet needs a fresh tap with the image ready.
-  - Elsewhere, or if the picker fails: a download.
-  - Cancelling keeps the scan in My scans, says it isn't in Photos yet and offers to try again.
-- Once saved, or when a saved scan is reopened, saving again updates that scan in My scans (and saves a new copy to Photos), and Retake becomes Close.
+- Actions, pinned to the bottom of the screen: Retake and Add to My Scans, which stores the scan in My Scans only. Once added, or when a saved scan is reopened, the button reads "Update My Scans" and updates that scan, and Retake becomes Close.
+- Long-pressing an image shows no browser image menu (`contextmenu` cancelled, `-webkit-touch-callout: none`); on the result it shows the original.
 
-### 3. My scans
+### 3. My Scans
 - Grid of thumbnails from IndexedDB. Store the full-resolution blob, a small thumbnail and metadata (date, size, frame count) for each scan, plus its source for re-editing: the glare-free blend (PNG) and frame 1 (JPEG) at working resolution, the scan info and the edits.
-- Each scan shows where its copy is: In your Photos, In your Downloads, or Not in your Photos yet (with an icon, not color alone). The app records only that it handed the copy over; saving edits clears it.
-- Tapping a scan opens it full screen with Edit, Save to Photos (the main action), Send and Delete. Edit reopens it in Review with its saved corners, rotation and enhancements, as PhotoScan allows; if Review holds an unsaved scan, ask before replacing it. Scans saved before sources were stored can't be edited.
-- Send ("Send to family or another app") uses `navigator.share` with files after checking `navigator.canShare({ files })`, and falls back to download. A web app can't list installed apps; the share sheet is that list (Google Photos, messages, email). Both use the photo format chosen in settings (JPEG by default). Delete asks for confirmation and offers undo.
+- Each scan shows "Saved to device" or "Not saved to device" (with an icon, not color alone). The app records only that it handed the copy over; updating the scan clears it, since the copy is then out of date.
+- Tapping a scan opens it full screen with Save, Share, Edit and Delete, in that order. Long-pressing a thumbnail opens it too, instead of the browser's image menu. Edit reopens it in Review with its saved corners, rotation and enhancements, as PhotoScan allows; if Review holds an unsaved scan, ask before replacing it. Scans saved before sources were stored can't be edited.
+- Save puts a copy (JPEG at 0.95, or PNG, per settings) on the device:
+  - Where `showSaveFilePicker` exists (Chrome on Android and desktop): the save dialog, opened at Pictures (`startIn: 'pictures'`), called straight from the tap since it needs user activation.
+  - iPhone and iPad: the share sheet, where "Save Image" puts it in Photos. The image is encoded when the scan opens, so the tap opens the share sheet directly.
+  - Elsewhere, or if the picker fails: a download. Cancelling saves nothing.
+- Share uses `navigator.share` with files after checking `navigator.canShare({ files })`, and falls back to download. A web app can't list installed apps; the share sheet is that list (Google Photos, messages, email). Delete asks for confirmation and offers undo.
 - Call `navigator.storage.persist()` after the first save and show the storage estimate in settings. Explain there that iOS may clear data for sites that aren't installed to the home screen.
 
 ## Accessibility (WCAG 2.2 AA)

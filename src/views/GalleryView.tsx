@@ -22,11 +22,10 @@ export function scanLabel(meta: GalleryMeta): string {
 export function copyStatus(meta: Pick<GalleryMeta, 'copiedTo'>): string {
   switch (meta.copiedTo?.to) {
     case 'photos':
-      return 'In your Photos';
     case 'downloads':
-      return 'In your Downloads';
+      return 'Saved to device';
     default:
-      return 'Not in your Photos yet';
+      return 'Not saved to device';
   }
 }
 
@@ -108,12 +107,12 @@ export function GalleryView({ focusTitle }: { readonly focusTitle: boolean }) {
   return (
     <section class="view" aria-labelledby="gallery-title">
       <div id="gallery-title">
-        <ViewTitle focusOnMount={focusTitle}>My scans</ViewTitle>
+        <ViewTitle focusOnMount={focusTitle}>My Scans</ViewTitle>
       </div>
 
       {unsaved && (
         <div class="card card-filled continue-card">
-          <p class="body-medium">You have a scan in Review that isn't saved yet.</p>
+          <p class="body-medium">You have a scan in Review that isn't in My Scans yet.</p>
           <a class="btn btn-tonal state-layer" href={routeHref('review')}>
             <Icon name="cropRotate" />
             Continue
@@ -138,7 +137,7 @@ export function GalleryView({ focusTitle }: { readonly focusTitle: boolean }) {
       ) : (
         <>
         <p class="body-medium on-surface-variant">
-          Your scans are kept here, in this app. To see one in your phone's Photos, tap it, then Save to Photos.
+          Tap a scan to save, share, edit, or delete
         </p>
         <ul class="gallery-grid" aria-label={`${String(items.length)} saved ${items.length === 1 ? 'scan' : 'scans'}`}>
           {items.map((meta) => (
@@ -150,8 +149,14 @@ export function GalleryView({ focusTitle }: { readonly focusTitle: boolean }) {
                 onClick={() => {
                   setSelected(meta);
                 }}
+                // Long-press opens the scan, with its own actions, instead of
+                // the browser's image menu.
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  setSelected(meta);
+                }}
               >
-                <img src={thumbs.get(meta.id)} alt="" class="gallery-item__thumb" />
+                <img src={thumbs.get(meta.id)} alt="" class="gallery-item__thumb no-callout" draggable={false} />
                 <span class="gallery-item__date label-medium">
                   <span class="visually-hidden">Scan from </span>
                   {dateFormat.format(meta.createdAt)}
@@ -274,7 +279,7 @@ interface ScanDialogProps {
 /** A saved scan, full screen, with what can be done with it. */
 function ScanDialog({ meta, onClose, onDelete, onEdit, onCopied }: ScanDialogProps) {
   const [url, setUrl] = useState<string | undefined>();
-  // The image encoded for Photos and sending, started as soon as it loads:
+  // The image encoded for Save and Share, started as soon as it loads:
   // the share sheet on iOS needs it ready when the button is tapped.
   const encoded = useRef<{ promise: Promise<Blob>; value?: Blob } | undefined>(undefined);
   const [busy, setBusy] = useState(false);
@@ -311,11 +316,11 @@ function ScanDialog({ meta, onClose, onDelete, onEdit, onCopied }: ScanDialogPro
   const record = async (outcome: PhotosOutcome): Promise<void> => {
     if (!meta) return;
     if (outcome === 'cancelled') {
-      announce('Not saved to Photos');
+      announce('Not saved');
       return;
     }
     const updated = await markCopied(meta.id, outcome === 'saved' ? 'photos' : 'downloads');
-    announce(outcome === 'saved' ? 'Saved to your Photos' : 'Saved to your Downloads folder');
+    announce(outcome === 'saved' ? 'Saved to device' : 'Saved to your Downloads folder');
     if (updated) onCopied(updated);
   };
 
@@ -340,18 +345,18 @@ function ScanDialog({ meta, onClose, onDelete, onEdit, onCopied }: ScanDialogPro
       });
   };
 
-  const send = (): void => {
+  const share = (): void => {
     const entry = encoded.current;
     if (!entry || busy) return;
     setBusy(true);
     const sending = entry.value ? shareOrDownload(entry.value, fileName()) : entry.promise.then((b) => shareOrDownload(b, fileName()));
     void sending
       .then((outcome) => {
-        if (outcome === 'downloaded') announce("Sending isn't available here, so the scan was downloaded");
-        else if (outcome === 'shared') announce('Sent');
+        if (outcome === 'downloaded') announce("Sharing isn't available here, so the scan was downloaded");
+        else if (outcome === 'shared') announce('Shared');
       })
       .catch((e: unknown) => {
-        announce(`Sending failed: ${e instanceof Error ? e.message : String(e)}`);
+        announce(`Sharing failed: ${e instanceof Error ? e.message : String(e)}`);
       })
       .finally(() => {
         setBusy(false);
@@ -382,7 +387,17 @@ function ScanDialog({ meta, onClose, onDelete, onEdit, onCopied }: ScanDialogPro
           </div>
           <div class="viewer__image">
             {url ? (
-              <img src={url} alt={scanLabel(meta)} width={meta.width} height={meta.height} />
+              <img
+                src={url}
+                alt={scanLabel(meta)}
+                width={meta.width}
+                height={meta.height}
+                class="no-callout"
+                draggable={false}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                }}
+              />
             ) : (
               <p class="body-medium on-surface-variant">Loading…</p>
             )}
@@ -391,6 +406,14 @@ function ScanDialog({ meta, onClose, onDelete, onEdit, onCopied }: ScanDialogPro
             {String(meta.width)}×{String(meta.height)} · {formatBytes(meta.bytes)} · {String(meta.frameCount)} frames
           </p>
           <div class="viewer__actions">
+            <button type="button" class="tool-btn tool-btn--primary state-layer" aria-disabled={!url || busy} onClick={saveCopy}>
+              <Icon name="download" />
+              <span class="label-medium">Save</span>
+            </button>
+            <button type="button" class="tool-btn state-layer" aria-disabled={!url || busy} onClick={share}>
+              <Icon name="share" />
+              <span class="label-medium">Share</span>
+            </button>
             {meta.editable === true && (
               <button
                 type="button"
@@ -403,22 +426,6 @@ function ScanDialog({ meta, onClose, onDelete, onEdit, onCopied }: ScanDialogPro
                 <span class="label-medium">Edit</span>
               </button>
             )}
-            <button type="button" class="tool-btn tool-btn--primary state-layer" aria-disabled={!url || busy} onClick={saveCopy}>
-              <Icon name="addPhotoAlternate" />
-              <span class="label-medium">Save to Photos</span>
-            </button>
-            <button
-              type="button"
-              class="tool-btn state-layer"
-              aria-disabled={!url || busy}
-              aria-label="Send to family or another app"
-              onClick={send}
-            >
-              <Icon name="share" />
-              <span class="label-medium" aria-hidden="true">
-                Send
-              </span>
-            </button>
             <button
               type="button"
               class="tool-btn tool-btn--danger state-layer"

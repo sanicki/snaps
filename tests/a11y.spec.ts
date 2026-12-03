@@ -4,7 +4,7 @@ import { expect, test, type Page } from '@playwright/test';
 const VIEWS = [
   { route: 'capture', title: 'Scan' },
   { route: 'review', title: 'Review' },
-  { route: 'gallery', title: 'My scans' },
+  { route: 'gallery', title: 'My Scans' },
 ] as const;
 
 const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
@@ -160,6 +160,31 @@ test.describe('shell', () => {
       await openView(page, view.route, view.title);
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       expect(overflow, `${view.route} view`).toBeLessThanOrEqual(0);
+    }
+  });
+
+  test('the camera view fits the screen without scrolling, controls above the navigation', async ({ page }) => {
+    // Phone sizes, including a Galaxy Z Flip7's narrow, tall screen.
+    for (const [width, height] of [
+      [412, 915],
+      [360, 780],
+      [344, 882],
+      [320, 640],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await openView(page, 'capture', 'Scan');
+      const layout = await page.evaluate(() => {
+        const box = (sel: string) => document.querySelector(sel)?.getBoundingClientRect();
+        return {
+          scroll: document.documentElement.scrollHeight - innerHeight,
+          appHeight: getComputedStyle(document.documentElement).getPropertyValue('--app-height'),
+          shutterBottom: box('[data-testid="shutter"]')?.bottom ?? Infinity,
+          navTop: box('.nav')?.top ?? 0,
+        };
+      });
+      expect(layout.appHeight, `${String(width)}×${String(height)}`).toBe(`${String(height)}px`);
+      expect(layout.scroll, `${String(width)}×${String(height)} scrolls`).toBeLessThanOrEqual(0);
+      expect(layout.shutterBottom, `${String(width)}×${String(height)} shutter under the nav`).toBeLessThanOrEqual(layout.navTop);
     }
   });
 

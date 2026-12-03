@@ -106,7 +106,16 @@ export function CornerEditor({ imageUrl, width, height, corners, onChange }: Cor
         class="corner-editor__stage"
         style={{ aspectRatio: `${String(width)} / ${String(height)}`, '--aspect': String(width / height) }}
       >
-        <img ref={imgRef} src={imageUrl} alt="The blended frame before cropping" class="corner-editor__image" draggable={false} />
+        <img
+          ref={imgRef}
+          src={imageUrl}
+          alt="The blended frame before cropping"
+          class="corner-editor__image no-callout"
+          draggable={false}
+          onContextMenu={(e) => {
+            e.preventDefault();
+          }}
+        />
         <svg class="corner-editor__outline" viewBox={`0 0 ${String(width)} ${String(height)}`} preserveAspectRatio="none" aria-hidden="true">
           <polygon points={corners.map((p) => `${String(p.x)},${String(p.y)}`).join(' ')} class="corner-editor__shade" />
           <polygon points={corners.map((p) => `${String(p.x)},${String(p.y)}`).join(' ')} class="corner-editor__line-under" />

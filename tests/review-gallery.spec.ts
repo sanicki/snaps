@@ -49,7 +49,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expectNoAxeViolations(page);
     });
 
-    test('My scans, scan dialog and delete confirmation have no axe violations @a11y', async ({ page }) => {
+    test('My Scans, scan dialog and delete confirmation have no axe violations @a11y', async ({ page }) => {
       await openSeeded(page, 'gallery');
       await expect(page.getByTestId('gallery-item')).toHaveCount(3);
       await expectNoAxeViolations(page);
@@ -129,12 +129,12 @@ test.describe('review behavior', () => {
   });
 });
 
-test.describe('iPhone: Save to Photos through the share sheet', () => {
+test.describe('iPhone: Save through the share sheet', () => {
   test.use({
     userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
   });
 
-  test('Review asks for one more tap, then opens the share sheet', async ({ page }) => {
+  test('Save in My Scans opens the share sheet straight away', async ({ page }) => {
     await page.addInitScript(() => {
       const shared: { name: string; type: string }[] = [];
       (window as unknown as { __shared: typeof shared }).__shared = shared;
@@ -146,21 +146,36 @@ test.describe('iPhone: Save to Photos through the share sheet', () => {
         },
       });
     });
-    await openSeeded(page, 'review');
-    await waitForReview(page);
-    await page.getByRole('button', { name: 'Save to Photos' }).click();
-    const prompt = page.getByTestId('share-prompt');
-    await expect(prompt).toBeVisible({ timeout: 30_000 });
-    await expect(prompt).toContainText('then choose Save Image');
-    await expectNoAxeViolations(page);
-    await prompt.getByRole('button', { name: 'Save to Photos' }).click();
-    await expect(prompt).toBeHidden();
-    await expect(page.getByTestId('snackbar')).toContainText('Saved to your Photos');
+    await openSeeded(page, 'gallery');
+    await page.getByTestId('gallery-item').first().click();
+    const dialog = page.getByTestId('scan-dialog');
+    await expect(dialog.getByRole('img')).toBeVisible();
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(dialog.getByText('Saved to device')).toBeVisible();
     const shared = await page.evaluate(() => (window as unknown as { __shared: { name: string; type: string }[] }).__shared);
     expect(shared).toEqual([{ name: expect.stringMatching(/\.jpg$/), type: 'image/jpeg' }]);
-    await page.goto('./#/gallery');
-    await expect(page.getByTestId('gallery-item').first()).toContainText('In your Photos');
   });
+});
+
+test('long-press never shows the browser image menu; on a thumbnail it opens the scan', async ({ page }) => {
+  await openSeeded(page, 'review');
+  await waitForReview(page);
+  // Android Chrome fires contextmenu on a long-press; a cancelled one shows no menu.
+  const menuAllowed = (selector: string): Promise<boolean> =>
+    page.locator(selector).first().evaluate((el) => el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })));
+  expect(await menuAllowed('[data-testid="review-result"]')).toBe(false);
+  await openCorners(page);
+  expect(await menuAllowed('.corner-editor__image')).toBe(false);
+
+  await page.goto('./#/gallery');
+  await expect(page.getByTestId('gallery-item')).toHaveCount(3);
+  expect(await menuAllowed('.gallery-item__thumb')).toBe(false);
+  const dialog = page.getByTestId('scan-dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('img')).toBeVisible();
+  expect(await menuAllowed('[data-testid="scan-dialog"] .viewer__image img')).toBe(false);
+  // The viewer's own actions, in order (seeded scans have no source, so no Edit).
+  await expect(dialog.locator('.viewer__actions button')).toHaveText(['Save', 'Share', 'Delete']);
 });
 
 test.describe('gallery behavior', () => {
@@ -184,12 +199,12 @@ test.describe('gallery behavior', () => {
     await expect(items).toHaveCount(3);
   });
 
-  test('Save to Photos uses the save picker at Pictures, in the format from settings', async ({ page }) => {
+  test('Save uses the save picker at Pictures, in the format from settings', async ({ page }) => {
     await fakeSavePicker(page);
     await openSeeded(page, 'gallery');
     const item = page.getByTestId('gallery-item').first();
     const dialog = page.getByTestId('scan-dialog');
-    await expect(item).toContainText('Not in your Photos yet');
+    await expect(item).toContainText('Not saved to device');
 
     await page.getByTestId('settings-button').click();
     await page.getByTestId('settings').getByRole('radio', { name: 'PNG (lossless, larger)' }).check();
@@ -197,44 +212,44 @@ test.describe('gallery behavior', () => {
 
     await item.click();
     await expect(dialog.getByRole('img')).toBeVisible();
-    await expect(dialog.getByText('Not in your Photos yet')).toBeVisible();
-    await dialog.getByRole('button', { name: 'Save to Photos' }).click();
-    await expect(dialog.getByText('In your Photos')).toBeVisible();
+    await expect(dialog.getByText('Not saved to device')).toBeVisible();
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(dialog.getByText('Saved to device')).toBeVisible();
     expect(await pickedFiles(page)).toEqual([
       expect.objectContaining({ startIn: 'pictures', type: 'image/png', suggestedName: expect.stringMatching(/^snaps-\d{8}-\d{6}\.png$/) }),
     ]);
     // The status sticks, in the grid too.
     await dialog.getByRole('button', { name: 'Close', exact: true }).click();
-    await expect(item).toContainText('In your Photos');
+    await expect(item).toContainText('Saved to device');
     await page.reload();
-    await expect(page.getByTestId('gallery-item').first()).toContainText('In your Photos');
+    await expect(page.getByTestId('gallery-item').first()).toContainText('Saved to device');
   });
 
-  test('a cancelled save picker leaves the scan not in Photos', async ({ page }) => {
+  test('a cancelled save picker leaves the scan not saved to device', async ({ page }) => {
     await fakeSavePicker(page, 'cancel');
     await openSeeded(page, 'gallery');
     await page.getByTestId('gallery-item').first().click();
     const dialog = page.getByTestId('scan-dialog');
     await expect(dialog.getByRole('img')).toBeVisible();
-    await dialog.getByRole('button', { name: 'Save to Photos' }).click();
-    await expect(page.getByTestId('live-region')).toHaveText('Not saved to Photos');
-    await expect(dialog.getByText('Not in your Photos yet')).toBeVisible();
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByTestId('live-region')).toHaveText('Not saved');
+    await expect(dialog.getByText('Not saved to device')).toBeVisible();
   });
 
-  test('without a save picker, Save to Photos downloads, and Send falls back to a download', async ({ page }) => {
+  test('without a save picker, Save downloads, and Share falls back to a download', async ({ page }) => {
     await fakeSavePicker(page, 'none');
     await openSeeded(page, 'gallery');
     await page.getByTestId('gallery-item').first().click();
     const dialog = page.getByTestId('scan-dialog');
     await expect(dialog.getByRole('img')).toBeVisible();
     const download = page.waitForEvent('download');
-    await dialog.getByRole('button', { name: 'Save to Photos' }).click();
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
     expect((await download).suggestedFilename()).toMatch(/^snaps-\d{8}-\d{6}\.jpg$/);
-    await expect(dialog.getByText('In your Downloads')).toBeVisible();
+    await expect(dialog.getByText('Saved to device')).toBeVisible();
 
-    // Desktop Chromium can't share files, so Send downloads instead.
+    // Desktop Chromium can't share files, so Share downloads instead.
     const sent = page.waitForEvent('download');
-    await dialog.getByRole('button', { name: 'Send to family or another app' }).click();
+    await dialog.getByRole('button', { name: 'Share' }).click();
     expect((await sent).suggestedFilename()).toMatch(/\.jpg$/);
   });
 

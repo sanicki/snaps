@@ -9,8 +9,8 @@ An open-source Progressive Web App that scans printed photos without glare, in t
 1. **Capture.** Hold the phone straight over the print and press the capture button for frame 1 (the detected outline is shown as a guide). Four dots then appear on the photo, near its corners, with a circle in the center of the screen. Move the phone until the circle covers each dot; a frame is captured automatically at each one (a blurry frame is rejected and you're asked to hold still). The app tracks the photo as you move, so the dots stay on it even when part of the print leaves the screen. A light's reflection moves across the print as the viewing angle changes. The capture button always works too.
 2. **Process.** Each frame is aligned to frame 1 with a homography, refined with grid optical flow (prints are rarely perfectly flat), exposure-matched, and folded into a soft minimum: the expected darkest value at each pixel. Glare only adds light and moves between frames, so it gets almost no weight, and the soft blend avoids seams between frames.
 3. **Review.** The result is shown once; hold it to see the original. Corners shows the handles on the original, Rotate turns it, and Enhance picks Off, Auto or Strong. Retake and Save stay at the bottom. Only the final unwarp re-runs on each change.
-4. **Save to Photos.** One button keeps the scan in **My scans** (the app's own list, in IndexedDB) and puts a copy in the phone's photos. A web app can't write to the camera roll itself, so each platform gets the closest route: the browser's save dialog opened at Pictures (Chrome on Android and desktop), the share sheet's "Save Image" (iPhone and iPad, after a "One more step" prompt), or a download elsewhere. Each scan in My scans says where its copy is ("In your Photos", "In your Downloads" or "Not in your Photos yet").
-5. **My scans.** Tap a scan to edit it again (corners, rotation, enhancement), save it to Photos, send it to family or another app (the share sheet), or delete it. Settings (the gear) holds the camera options, theme, photo format (JPEG or PNG), storage and diagnostics.
+4. **Add to My Scans.** Review's main button keeps the scan in **My Scans**, the app's own list (IndexedDB). For a scan already added, or one reopened with Edit, it reads "Update My Scans".
+5. **My Scans.** Tap a scan to **Save** it to the device, **Share** it, **Edit** it again (corners, rotation, enhancement) or **Delete** it. Each scan says "Saved to device" or "Not saved to device". A web app can't write to the camera roll itself, so Save uses the closest route: the browser's save dialog opened at Pictures (Chrome on Android and desktop), the share sheet (iPhone and iPad, where "Save Image" puts it in Photos), or a download elsewhere. Settings (the gear) holds the camera options, theme, photo format (JPEG or PNG), storage and diagnostics.
 
 ## Architecture
 
@@ -19,7 +19,7 @@ flowchart LR
   subgraph main["Main thread (Preact)"]
     Capture[Capture view<br/>CaptureController] -->|preview ImageBitmaps,<br/>full frames| Client[CvClient]
     Review[Review view] -->|render requests| Client
-    Gallery[My scans view] --> IDB[(IndexedDB)]
+    Gallery[My Scans view] --> IDB[(IndexedDB)]
     Review --> IDB
   end
   subgraph worker["Worker"]

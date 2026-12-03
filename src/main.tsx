@@ -7,6 +7,7 @@ import './styles/components.css';
 import './styles/shell.css';
 import './styles/views.css';
 import { App } from './App.tsx';
+import { trackAppHeight } from './lib/app-height.ts';
 import { applyThemeMode, loadThemeMode } from './theme/theme-mode.ts';
 
 // Apply the saved theme before the first render to avoid a flash.
@@ -15,6 +16,9 @@ try {
 } catch {
   // localStorage can throw when site data is blocked; System applies.
 }
+
+// The visible height, for full-screen layouts (100dvh can be taller).
+trackAppHeight();
 
 const root = document.getElementById('app');
 if (!root) throw new Error('Missing #app root element');
