@@ -34,6 +34,24 @@ async function setAutoCapture(page: Page, on: boolean): Promise<void> {
   await expect(toggle).toHaveAttribute('aria-checked', String(on));
 }
 
+/**
+ * Presses the capture button once "Photo found" has held for a moment. The
+ * outline is only found with the whole print in view: during the fixture's
+ * straight-on hold (1.5 s) and briefly while it moves between dots.
+ */
+async function pressWhenPhotoHeld(page: Page): Promise<void> {
+  const instruction = page.getByTestId('capture-instruction');
+  for (let attempt = 0; attempt < 20; attempt++) {
+    await expect(instruction).toHaveText(/^Photo found/, { timeout: 15_000 });
+    await page.waitForTimeout(900);
+    if ((await instruction.innerText()).startsWith('Photo found')) {
+      await page.getByTestId('shutter').click();
+      return;
+    }
+  }
+  throw new Error('"Photo found" never held for 900 ms');
+}
+
 test.describe('capture flow (fake camera)', () => {
   test.describe.configure({ timeout: 120_000 });
 
@@ -46,7 +64,9 @@ test.describe('capture flow (fake camera)', () => {
     await expect(page.getByTestId('capture-instruction')).toHaveText(/^Photo found/, { timeout: 15_000 });
     await page.waitForTimeout(2500);
     await expect(page.getByTestId('frame-count')).toContainText('0 captured');
-    await page.getByTestId('shutter').click();
+    // By now the fixture has moved on; press the button during its next
+    // straight-on hold, as a user would once the whole photo is in view.
+    await pressWhenPhotoHeld(page);
     await expect(page.getByTestId('frame-count')).toContainText('1 captured');
 
     await expect(page).toHaveURL(/#\/review$/, { timeout: 90_000 });
