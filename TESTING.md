@@ -108,3 +108,11 @@ On an Android phone and an iPhone, with real glossy prints (one with a ceiling l
 - [ ] Compare the new result with PhotoScan's: resolution (caption), highlight brightness (shirt, faces), evenness across the print, haze.
 - [ ] Toggle Auto levels off and on: off should look like the previous, duller result; on should be brighter without crushing dark areas.
 - [ ] On Android Chrome, Camera details should show `takePhoto` with the camera's full photo size (e.g. 4000×3000), not the video size.
+
+## Corner detection on real captures
+
+- [ ] Scan a small print (filling about a sixth of the screen) on a patterned table such as wood grain: Review's initial corners sit on the print's corners, with no table in the result.
+- [ ] Scan a dark print: all five frames are accepted (no "couldn't be aligned").
+- [ ] Scan a print with a reflection near one corner in frame 1: the corner is still placed on the print.
+- [ ] Scan a white-bordered print: the corners sit on the outer edge of the border, not on the picture inside it.
+

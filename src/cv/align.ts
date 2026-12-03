@@ -6,6 +6,7 @@
  */
 import { applyHomography, homographyProblem, scaleHomography, type Homography, type HomographyProblem } from './geometry.ts';
 import { resizeToMaxEdge, toGray } from './image.ts';
+import type { Rect } from './roi.ts';
 import { withScope, type Scope } from './scope.ts';
 import type { Mat, OpenCV } from './types.ts';
 import type * as OpenCVModule from '@techstark/opencv-js';
@@ -25,6 +26,10 @@ export interface AlignOptions {
   readonly glareThreshold: number;
   /** ORB pyramid levels (OpenCV default 8); fewer is faster when scale barely changes. */
   readonly pyramidLevels?: number;
+  /** FAST corner threshold (OpenCV default 20); lower finds corners in dark, low-contrast prints. */
+  readonly fastThreshold?: number;
+  /** Equalize local contrast (CLAHE) on the feature image so dark areas yield keypoints. */
+  readonly equalize?: boolean;
 }
 
 export const DEFAULT_ALIGN_OPTIONS: AlignOptions = {
@@ -35,6 +40,10 @@ export const DEFAULT_ALIGN_OPTIONS: AlignOptions = {
   refineThreshold: 1.5,
   minInliers: 40,
   glareThreshold: 240,
+  // OpenCV's default (20) found only 437 of 3000 keypoints on a real dark
+  // print on wood, and a tilted frame then failed to align; 8 finds the full
+  // budget and roughly triples the inliers.
+  fastThreshold: 8,
 };
 
 /** Keypoints and descriptors of one frame; owned by the caller's scope. */
@@ -60,7 +69,14 @@ export type AlignResult =
  * Detects ORB features on a downscaled grayscale copy, ignoring glare.
  * The keypoint vector and descriptor Mat are tracked by `s`.
  */
-export function computeFeatures(cv: OpenCV, rgba: Mat, s: Scope, options: AlignOptions = DEFAULT_ALIGN_OPTIONS): Features {
+export function computeFeatures(
+  cv: OpenCV,
+  rgba: Mat,
+  s: Scope,
+  options: AlignOptions = DEFAULT_ALIGN_OPTIONS,
+  /** Only detect keypoints in this rectangle (pixels of `rgba`), e.g. the print in frame 1. */
+  region?: Rect,
+): Features {
   return withScope((tmp) => {
     const gray = toGray(cv, rgba, tmp);
     const { mat: small, scale } = resizeToMaxEdge(cv, gray, options.featureMaxEdge, tmp);
@@ -73,8 +89,30 @@ export function computeFeatures(cv: OpenCV, rgba: Mat, s: Scope, options: AlignO
     cv.dilate(glare, glare, kernel);
     const mask = tmp.track(new cv.Mat());
     cv.bitwise_not(glare, mask);
+    if (region) {
+      // Spend the whole feature budget on the print: features on the table
+      // around it fit a compromise homography over the whole scene (lens
+      // distortion, a table that isn't flat) instead of the print itself.
+      const keep = tmp.track(cv.Mat.zeros(mask.rows, mask.cols, cv.CV_8UC1));
+      const x = Math.max(0, Math.round(region.x * scale));
+      const y = Math.max(0, Math.round(region.y * scale));
+      const w = Math.min(mask.cols - x, Math.round(region.width * scale));
+      const h = Math.min(mask.rows - y, Math.round(region.height * scale));
+      if (w > 0 && h > 0) {
+        const roi = tmp.track(keep.roi(new cv.Rect(x, y, w, h)));
+        roi.setTo(new cv.Scalar(255));
+        cv.bitwise_and(mask, keep, mask);
+      }
+    }
 
-    const orb = tmp.track(new cv.ORB(options.maxFeatures, 1.2, options.pyramidLevels ?? 8));
+    if (options.equalize) {
+      // Only the copy used for features: the frame itself is untouched.
+      const clahe = tmp.track(new cv.CLAHE(2, new cv.Size(8, 8)));
+      clahe.apply(small, small);
+    }
+    const orb = tmp.track(
+      new cv.ORB(options.maxFeatures, 1.2, options.pyramidLevels ?? 8, 31, 0, 2, cv.ORB_HARRIS_SCORE, 31, options.fastThreshold ?? 20),
+    );
     const keypoints = s.track(new cv.KeyPointVector());
     const descriptors = s.track(new cv.Mat());
     orb.detectAndCompute(small, mask, keypoints, descriptors);

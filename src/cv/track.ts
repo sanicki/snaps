@@ -21,6 +21,9 @@ export const TRACK_OPTIONS: AlignOptions = {
   maxFeatures: 500,
   // Scale changes little between preview frames.
   pyramidLevels: 4,
+  // Previews keep OpenCV's default. The capture default (8) is tuned for
+  // dark prints in full photos; live tracking with it is untested on devices.
+  fastThreshold: 20,
   ratio: 0.8,
   minInliers: 20,
 };

@@ -111,7 +111,7 @@ describe('lens vignetting', () => {
         return { error: err / n, bias: bias / n };
       });
     const off = processCapture(cv, source, { vignetting: false });
-    const on = processCapture(cv, source);
+    const on = processCapture(cv, source, { vignetting: true });
     try {
       const [a, b] = [measure(off), measure(on)];
       expect(on.vignetting).toBeGreaterThan(K - 0.1);
