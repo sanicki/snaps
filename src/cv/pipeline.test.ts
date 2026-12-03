@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { minOf, maxOf, applyHomography, distance, invertHomography, type Point } from './geometry.ts';
+import { minOf, maxOf, applyHomography, distance, invertHomography, type Point, type Quad } from './geometry.ts';
 import { copyMat, heapBytes } from './image.ts';
 import { NotEnoughFramesError, processCapture, type FrameSource, type PipelineResult } from './pipeline.ts';
 import { liveObjectCount, release, withScope } from './scope.ts';
@@ -191,7 +191,8 @@ describe('processing only the print region', () => {
 describe('full phone resolution', () => {
   // Regression guard: unit tests at small sizes missed a crash (a call-stack
   // overflow) that only appeared with 12 MP photos. This runs the real path:
-  // 4000×3000 frames, the print region, flow and vignetting correction.
+  // 4000×3000 frames, the print region, the outline found in frame 1, flow
+  // and vignetting correction (off by default, so turned on here).
   it('processes a 12 MP capture with the print region', () => {
     const big = makeCapture(cv, { width: 4000, height: 3000, vignette: 0.3 });
     try {
@@ -203,11 +204,16 @@ describe('full phone resolution', () => {
         width: Math.round((maxOf(xs) - minOf(xs)) * 1.24),
         height: Math.round((maxOf(ys) - minOf(ys)) * 1.24),
       };
-      const r = processCapture(cv, sourceOf(big), { region });
+      // Frame 1's outline, a few pixels off as a detector's would be.
+      const outline = big.corners.map((p, i) => ({ x: p.x + (i % 2 ? 6 : -5), y: p.y + (i < 2 ? -4 : 5) })) as unknown as Quad;
+      const r = processCapture(cv, sourceOf(big), { region, outline, vignetting: true });
       expect(r.accepted).toEqual([0, 1, 2, 3, 4]);
       expect([r.width, r.height]).toEqual([region.width, region.height]);
       expect(r.vignetting).toBeGreaterThan(0.2);
       expect(r.cornersDetected).toBe(true);
+      // Snapped back onto the print's edges (corners are relative to the region).
+      const err = maxOf(r.corners.map((p, i) => Math.hypot(p.x + region.x - big.corners[i]!.x, p.y + region.y - big.corners[i]!.y)));
+      expect(err).toBeLessThan(4);
       freeResult(r);
     } finally {
       big.dispose();

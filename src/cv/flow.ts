@@ -37,6 +37,12 @@ export interface FlowOptions {
   readonly minTexture: number;
   /** Maximum Lucas-Kanade tracking error (mean abs difference per pixel in the window). */
   readonly maxError: number;
+  /** Minimum share of trackable control points that must be reliable. */
+  readonly minCoverage: number;
+  /** How many grid cells flow may be filled out from reliable points. */
+  readonly fillDistance: number;
+  /** Gaussian blur (sigma, flow pixels) before tracking: steadies LK on noisy, dark prints. 0 = none. */
+  readonly smoothing?: number;
 }
 
 export const DEFAULT_FLOW_OPTIONS: FlowOptions = {
@@ -49,6 +55,8 @@ export const DEFAULT_FLOW_OPTIONS: FlowOptions = {
   glareLevel: 235,
   minTexture: 6,
   maxError: 12,
+  minCoverage: 0.3,
+  fillDistance: 2,
 };
 
 /** The reference frame's grayscale image at flow resolution. */
@@ -115,6 +123,16 @@ export function measureFlow(
     // Lucas-Kanade assumes equal brightness, but frames differ in exposure:
     // fit gain and offset of the frame to the reference over usable pixels.
     const matched = s.track(matchBrightness(cv, refGray, small, (i) => vs[i] !== 0 && g[i] === 0));
+    // Track on smoothed copies (the masks and checks above use the originals).
+    let refTrack = refGray;
+    let curTrack = matched;
+    if (options.smoothing) {
+      const k = new cv.Size(0, 0);
+      refTrack = s.track(new cv.Mat());
+      cv.GaussianBlur(refGray, refTrack, k, options.smoothing);
+      curTrack = s.track(new cv.Mat());
+      cv.GaussianBlur(matched, curTrack, k, options.smoothing);
+    }
 
     const xs = gridAxis(width, options.gridSpacing);
     const ys = gridAxis(height, options.gridSpacing);
@@ -129,16 +147,19 @@ export function measureFlow(
     const forward = s.track(new cv.Mat());
     const status = s.track(new cv.Mat());
     const err = s.track(new cv.Mat());
-    cv.calcOpticalFlowPyrLK(refGray, matched, points, forward, status, err, win, options.pyramidLevels, criteria);
+    cv.calcOpticalFlowPyrLK(refTrack, curTrack, points, forward, status, err, win, options.pyramidLevels, criteria);
     // Track back again: a point that doesn't return to where it started was mistracked.
     const backward = s.track(new cv.Mat());
     const status2 = s.track(new cv.Mat());
     const err2 = s.track(new cv.Mat());
-    cv.calcOpticalFlowPyrLK(matched, refGray, forward, backward, status2, err2, win, options.pyramidLevels, criteria);
+    cv.calcOpticalFlowPyrLK(curTrack, refTrack, forward, backward, status2, err2, win, options.pyramidLevels, criteria);
 
     const n = cols * rows;
     const flow = new Float32Array(n * 2);
     const ok = new Uint8Array(n);
+    // Points that could be tracked at all (in the frame, off glare, textured):
+    // coverage is judged against these.
+    let trackable = 0;
     const f = forward.data32F;
     const b = backward.data32F;
     const e = err.data32F;
@@ -149,15 +170,15 @@ export function measureFlow(
       const dx = f[i * 2]! - x;
       const dy = f[i * 2 + 1]! - y;
       const px = Math.round(x) + Math.round(y) * width;
+      const candidate = vs[px] !== 0 && g[px] === 0 && localStdDev(ref, width, height, Math.round(x), Math.round(y), half) >= options.minTexture;
+      if (candidate) trackable++;
       const good =
+        candidate &&
         status.data[i] === 1 &&
         status2.data[i] === 1 &&
         e[i]! <= options.maxError &&
         Math.hypot(b[i * 2]! - x, b[i * 2 + 1]! - y) <= options.consistency &&
-        Math.hypot(dx, dy) <= options.maxFlow &&
-        vs[px] !== 0 &&
-        g[px] === 0 &&
-        localStdDev(ref, width, height, Math.round(x), Math.round(y), half) >= options.minTexture;
+        Math.hypot(dx, dy) <= options.maxFlow;
       if (good) {
         flow[i * 2] = dx;
         flow[i * 2 + 1] = dy;
@@ -165,32 +186,43 @@ export function measureFlow(
       }
     }
     const reliable = ok.reduce((a, v) => a + v, 0);
-    // Judge alignment only in the windows around reliable points: elsewhere
-    // (glare halos, flat areas) differences don't come from misalignment.
-    const judged = new Uint8Array(width * height);
-    for (let i = 0; i < n; i++) {
-      if (!ok[i]) continue;
-      const cx = Math.round(coords[i * 2]!);
-      const cy = Math.round(coords[i * 2 + 1]!);
-      for (let y = Math.max(0, cy - half); y <= Math.min(height - 1, cy + half); y++) {
-        judged.fill(1, y * width + Math.max(0, cx - half), y * width + Math.min(width - 1, cx + half) + 1);
-      }
-    }
-    fillGaps(flow, ok, cols, rows);
+    const none = { cols, rows, flow: new Float32Array(n * 2), reliable: 0 };
+    // Too few reliable points to describe the motion: trust the homography.
+    // (On a real dark print, ~20 of ~100 trackable points used to be filled
+    // out to the whole grid, and the flow made alignment worse.)
+    if (reliable < 12 || reliable < options.minCoverage * trackable) return none;
+    // Fill only near reliable points; further away the flow stays zero
+    // (the homography), rather than extrapolating into the unknown.
+    fillGaps(flow, ok, cols, rows, options.fillDistance);
     const grid = { cols, rows, flow: medianSmooth(flow, cols, rows), reliable };
-    if (reliable < 8) return { cols, rows, flow: new Float32Array(n * 2), reliable: 0 };
 
-    // Safety net: keep the flow only if it actually improves the alignment
-    // (at flow resolution); otherwise trust the homography.
-    const usable = (i: number): boolean => judged[i] === 1;
+    // Safety net: keep the flow only if it improves alignment over all
+    // textured, glare-free pixels, not just near the points it was fitted
+    // to. Glare halos are smooth, so the texture test leaves them out.
+    const textured = texturedMask(ref, width, height);
+    const usable = (i: number): boolean => textured[i] === 1 && vs[i] !== 0 && g[i] === 0;
     const before = meanAbsDiff(ref, matched.data, usable);
     const after = withScope((t) => {
       const warpedByFlow = remapSmall(cv, matched, grid, t);
       return meanAbsDiff(ref, warpedByFlow.data, usable);
     });
-    if (!(after < before * 0.98)) return { cols, rows, flow: new Float32Array(n * 2), reliable: 0 };
+    if (!(after < before * 0.97)) return none;
     return grid;
   });
+}
+
+/** Pixels with a clear local gradient (|∇| > 12), where misalignment shows. */
+function texturedMask(gray: Uint8Array, width: number, height: number): Uint8Array {
+  const out = new Uint8Array(width * height);
+  for (let y = 1; y < height - 1; y++) {
+    for (let x = 1; x < width - 1; x++) {
+      const i = y * width + x;
+      const gx = gray[i + 1]! - gray[i - 1]!;
+      const gy = gray[i + width]! - gray[i - width]!;
+      if (gx * gx + gy * gy > 144) out[i] = 1;
+    }
+  }
+  return out;
 }
 
 /** Gray-level standard deviation in a (2·half+1)² window, sampled every other pixel. */
@@ -280,8 +312,8 @@ function remapSmall(cv: OpenCV, src: Mat, grid: FlowGrid, s: Scope): Mat {
 }
 
 /** Fills unreliable control points from reliable neighbours, growing inward; leftovers stay 0. */
-export function fillGaps(flow: Float32Array, ok: Uint8Array, cols: number, rows: number): void {
-  for (let pass = 0; pass < cols + rows; pass++) {
+export function fillGaps(flow: Float32Array, ok: Uint8Array, cols: number, rows: number, maxDistance = cols + rows): void {
+  for (let pass = 0; pass < maxDistance; pass++) {
     const updates: [number, number, number][] = [];
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {

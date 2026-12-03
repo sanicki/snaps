@@ -7,7 +7,7 @@
  */
 import { alignFeatures, computeFeatures, DEFAULT_ALIGN_OPTIONS, type AlignOptions, type AlignResult } from './align.ts';
 import { DEFAULT_FLOW_OPTIONS, makeFlowReference, warpWithFlow, type FlowOptions } from './flow.ts';
-import { detectQuad } from './detect.ts';
+import { detectQuad, snapQuadToEdges } from './detect.ts';
 import { frameQuad, IDENTITY, multiplyHomography, type Homography, type Quad } from './geometry.ts';
 import { copyMat, heapBytes, resizeToMaxEdge } from './image.ts';
 import { lumaOf, normalizeLuminance } from './normalize.ts';
@@ -70,12 +70,25 @@ export interface PipelineOptions {
    * the corners are all in this region's coordinates. Default: whole frame.
    */
   readonly region?: Rect;
+  /**
+   * The print's outline in frame 1 (pixels of the loaded frames), when it was
+   * already found (the worker detects it on the full frame to choose the
+   * region). Its sides are then snapped to edges in the blend instead of
+   * detecting from scratch on the tight crop.
+   */
+  readonly outline?: Quad;
   readonly align?: AlignOptions;
   /** Optical-flow refinement after the homography; `false` disables it. */
   readonly flow?: FlowOptions | false;
   /** Soft-minimum temperature in luma levels. */
   readonly temperature?: number;
-  /** Lens vignetting correction (default on). */
+  /**
+   * Lens vignetting correction. Off by default: on a real capture (a glossy
+   * print under room lights, phone photos that already have lens-shading
+   * correction) the fit confused broad reflections with vignetting, hit its
+   * k limit and nearly doubled the scan's brightness. Kept for cameras that
+   * do vignette (verified on synthetic frames).
+   */
   readonly vignetting?: boolean;
   /** Frame weights ramp from 0 to 1 over this fraction of the long edge from each warped boundary. */
   readonly boundaryRamp?: number;
@@ -163,7 +176,7 @@ export function processCapture(cv: OpenCV, source: FrameSource, options: Pipelin
         }
         f.free(frame);
         report({ stage: 'normalize', frame: i, frames });
-        if (options.vignetting !== false) {
+        if (options.vignetting === true) {
           // Bring the frame to frame 1's vignetting first, so the soft
           // minimum doesn't prefer copies darkened by the lens's edges.
           const geometry = { frameWidth, frameHeight, region, homography: result.homography };
@@ -196,8 +209,11 @@ export function processCapture(cv: OpenCV, source: FrameSource, options: Pipelin
     removeVignetting(reference.data, width, height, { frameWidth, frameHeight, region, homography: IDENTITY }, vignetting);
 
     // Corners come from the glare-free blend, where glare no longer breaks
-    // up the print's edges; frame 1 is the fallback.
-    const detected = detectCorners(cv, blended) ?? detectCorners(cv, reference);
+    // up the print's edges. Given frame 1's outline, its sides are refitted
+    // to the blend's edges (detection on the tight crop is unreliable: seams
+    // and little table left); otherwise detect, with frame 1 as the fallback.
+    const hint = options.outline?.map((p) => ({ x: p.x - region.x, y: p.y - region.y })) as Quad | undefined;
+    const detected = hint ? snapQuadToEdges(cv, blended, hint) : (detectCorners(cv, blended) ?? detectCorners(cv, reference));
     const corners = detected ?? frameQuad(width, height);
 
     return {
@@ -220,13 +236,13 @@ export function processCapture(cv: OpenCV, source: FrameSource, options: Pipelin
 
 /**
  * Finds the print's corners in a processed image: Stage 1 on a 1000 px copy,
- * trying every threshold set, mapped back to full size.
+ * mapped back to full size.
  */
 export function detectCorners(cv: OpenCV, rgba: Mat, edge = 1000): Quad | undefined {
   return withScope((s) => {
     const { mat } = resizeToMaxEdge(cv, rgba, edge, s);
     // The region was cropped around the print, so it's large in the image.
-    const quad = detectQuad(cv, mat, { thorough: true, minAreaFraction: 0.15 });
+    const quad = detectQuad(cv, mat, { minAreaFraction: 0.15 });
     if (!quad) return undefined;
     return quad.corners.map((p) => ({ x: p.x * rgba.cols, y: p.y * rgba.rows })) as unknown as Quad;
   });

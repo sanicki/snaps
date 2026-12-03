@@ -18,6 +18,8 @@ import {
   type WorkerResponse,
 } from '../cv/protocol.ts';
 import { liveObjectCount, release, Scope, withScope } from '../cv/scope.ts';
+import { regionForQuad } from '../cv/roi.ts';
+import type { Quad } from '../cv/geometry.ts';
 import { sharpness } from '../cv/sharpness.ts';
 import { startTracking, track, type TrackReference } from '../cv/track.ts';
 import type { Mat, OpenCV } from '../cv/types.ts';
@@ -148,9 +150,20 @@ async function handle(message: WorkerRequest, cvx: OpenCV): Promise<void> {
       dropCached();
       const edge = Math.min(MAX_WORKING_MAX_EDGE, Math.max(400, message.workingMaxEdge ?? DEFAULT_WORKING_MAX_EDGE));
       const started = performance.now();
-      const { source, region } = frames.source(cvx, edge, message.region);
+      // The print's region, found on frame 1's own photo: the preview's outline
+      // can't be mapped when the photo's shape differs from the preview's
+      // (Android takePhoto is 3:4 while the video is 9:16). The preview's
+      // outline is only the fallback.
+      const first = frames.all()[0];
+      const detected = first
+        ? withScope((t) => detectQuad(cvx, frameToMat(cvx, first, 1000, t), { minAreaFraction: 0.04 }))
+        : undefined;
+      const wanted = detected ? regionForQuad(detected.corners) : message.region;
+      const { source, region, width, height } = frames.source(cvx, edge, wanted);
+      const outline = detected?.corners.map((p) => ({ x: p.x * width, y: p.y * height })) as Quad | undefined;
       const result = processCapture(cvx, source, {
         ...(region ? { region } : {}),
+        ...(outline ? { outline } : {}),
         onProgress: (p) => {
           post({ type: 'stage', id: message.id, ...p });
         },

@@ -79,9 +79,9 @@ export class FrameStore {
    * `maxEdge` pixels on its long edge. Also returns the region in pixels of
    * the loaded frames.
    */
-  source(cv: OpenCV, maxEdge: number, region?: Rect): { source: FrameSource; region: Rect | undefined } {
+  source(cv: OpenCV, maxEdge: number, region?: Rect): { source: FrameSource; region: Rect | undefined; width: number; height: number } {
     const first = this.frames[0];
-    if (!first) return { source: { count: 0, load: () => { throw new Error('No frames'); } }, region: undefined };
+    if (!first) return { source: { count: 0, load: () => { throw new Error('No frames'); } }, region: undefined, width: 0, height: 0 };
     const { width, height } = frameSize(first);
     const scale = loadScale(width, height, maxEdge, region);
     const w = Math.round(width * scale);
@@ -104,6 +104,8 @@ export class FrameStore {
         },
       },
       region: region ? regionInPixels(region, w, h) : undefined,
+      width: w,
+      height: h,
     };
   }
 }

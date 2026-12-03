@@ -505,10 +505,11 @@ export class CaptureController {
   }
 
   /**
-   * The print's region in frame 1 for processing (crop before shrinking), or
-   * undefined to process the whole frame: when no outline was found, or when
-   * the captured photo's shape differs from the video preview's (Android's
-   * takePhoto can use a different crop, so preview coordinates wouldn't map).
+   * A hint for the print's region in frame 1, from the preview's outline. The
+   * worker detects the region on frame 1's photo itself and uses this only
+   * if that fails. Undefined when no outline was found, or when the photo's
+   * shape differs from the preview's (Android's takePhoto can use a
+   * different crop, so preview coordinates wouldn't map).
    */
   private regionFor(quad: Quad | undefined, width: number, height: number): NormalizedRect | undefined {
     const v = this.video;

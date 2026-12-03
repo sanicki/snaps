@@ -1,10 +1,10 @@
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { detectQuad, fitQuadToHull } from './detect.ts';
+import { detectQuad, fitQuadToHull, snapQuadToEdges } from './detect.ts';
 import { copyMat } from './image.ts';
 import { maxOf, distance, type Quad } from './geometry.ts';
-import { liveObjectCount, release, withScope } from './scope.ts';
+import { liveObjectCount, release, withScope, type Scope } from './scope.ts';
 import { loadCv } from './testing/load-cv.ts';
-import { addGlare, photoTexture, renderScene, rng } from './testing/synthetic.ts';
+import { addGlare, photoTexture, renderScene, rng, woodTable } from './testing/synthetic.ts';
 import type { Mat, OpenCV } from './types.ts';
 
 let cv: OpenCV;
@@ -149,8 +149,49 @@ describe('Stage 1: quad detection', () => {
     expect(result).toBeUndefined();
   });
 
-  it('ignores prints covering less than 20% of the frame', () => {
+  it('ignores tiny prints (under 6% of the frame)', () => {
     const small: Quad = [{ x: 250, y: 200 }, { x: 370, y: 200 }, { x: 370, y: 290 }, { x: 250, y: 290 }];
     expect(detectIn(small)).toBeUndefined();
+  });
+
+  // A small, dark print on a wood-grain table, as in a real capture that
+  // failed: the print covered about 14% of the frame.
+  const smallOnWood: Quad = [{ x: 230, y: 130 }, { x: 420, y: 140 }, { x: 415, y: 390 }, { x: 225, y: 380 }];
+
+  function darkPrintOnWood(s: Scope): Mat {
+    const dark = copyMat(cv, photo, s);
+    const d = dark.data;
+    for (let i = 0; i < d.length; i += 4) for (let c = 0; c < 3; c++) d[i + c] = Math.round(d[i + c]! * 0.35);
+    return renderScene(cv, dark, { width: W, height: H, corners: smallOnWood, table: woodTable() }, s);
+  }
+
+  it('finds a small dark print on a wood-grain table', () => {
+    const result = withScope((s) => detectQuad(cv, darkPrintOnWood(s)));
+    expect(result).toBeDefined();
+    expect(maxCornerError(result!.corners, smallOnWood)).toBeLessThan(4);
+  });
+});
+
+describe('snapping an outline to the edges', () => {
+  const truth: Quad = [{ x: 230, y: 130 }, { x: 420, y: 140 }, { x: 415, y: 390 }, { x: 225, y: 380 }];
+
+  function scene(s: Scope): Mat {
+    return renderScene(cv, photo, { width: W, height: H, corners: truth, table: woodTable() }, s);
+  }
+
+  it('corrects a corner that is off in position and angle', () => {
+    // Frame 1's outline with its top-left corner pulled out by glare.
+    const hint: Quad = [{ x: 205, y: 100 }, { x: 422, y: 137 }, { x: 417, y: 392 }, { x: 222, y: 383 }];
+    const snapped = withScope((s) => snapQuadToEdges(cv, scene(s), hint));
+    expect(maxOf(snapped.map((p, i) => distance(p, truth[i]!)))).toBeLessThan(2.5);
+  });
+
+  it('keeps the outline where there are no edges to snap to', () => {
+    const hint: Quad = [{ x: 200, y: 100 }, { x: 440, y: 100 }, { x: 440, y: 400 }, { x: 200, y: 400 }];
+    const snapped = withScope((s) => {
+      const flat = s.track(new cv.Mat(H, W, cv.CV_8UC4, new cv.Scalar(90, 90, 90, 255)));
+      return snapQuadToEdges(cv, flat, hint);
+    });
+    expect(snapped).toEqual(hint);
   });
 });

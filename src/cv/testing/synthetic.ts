@@ -83,6 +83,25 @@ export interface SceneOptions {
   readonly background?: number;
   /** Background color (overrides `background`). */
   readonly backgroundColor?: readonly [number, number, number];
+  /** Per-pixel table color (overrides both), e.g. `woodTable()`. */
+  readonly table?: (x: number, y: number) => readonly [number, number, number];
+}
+
+/**
+ * A wood-grain table: mid brown with irregular vertical grain and a few
+ * pale streaks, so the table has strong edges of its own.
+ */
+export function woodTable(seed = 7): (x: number, y: number) => readonly [number, number, number] {
+  const rand = rng(seed);
+  const phases = [rand() * 6.28, rand() * 6.28, rand() * 6.28];
+  return (x, y) => {
+    const grain =
+      Math.sin(x * 0.21 + Math.sin(y * 0.013 + phases[0]!) * 3) * 18 +
+      Math.sin(x * 0.047 + phases[1]!) * 22 +
+      (Math.sin(x * 0.011 + y * 0.002 + phases[2]!) > 0.8 ? 45 : 0);
+    const v = 120 + grain;
+    return [Math.min(255, v + 10), Math.max(0, v - 25), Math.max(0, v - 60)];
+  };
 }
 
 /** Renders the photo onto a plain background at `corners`; tracked by `s`. */
@@ -91,6 +110,12 @@ export function renderScene(cv: OpenCV, photo: Mat, options: SceneOptions, s: Sc
     const bg = options.background ?? 55;
     const [r, g, b] = options.backgroundColor ?? [bg, bg + 3, bg + 8];
     const out = s.track(new cv.Mat(options.height, options.width, cv.CV_8UC4, new cv.Scalar(r, g, b, 255)));
+    if (options.table) {
+      const o = out.data;
+      for (let y = 0; y < options.height; y++) {
+        for (let x = 0; x < options.width; x++) o.set(options.table(x, y), (y * options.width + x) * 4);
+      }
+    }
     const src = t.track(
       cv.matFromArray(4, 1, cv.CV_32FC2, [0, 0, photo.cols, 0, photo.cols, photo.rows, 0, photo.rows]),
     );

@@ -152,3 +152,17 @@ A Snaps result was compared with PhotoScan's for the same print. Measured: 691×
   - The earlier `.clone()` ban and this rule now share one config: a later flat-config block's `no-restricted-syntax` replaces an earlier one, which had been silently disabling the new rule in `src/cv`.
   - A pipeline test runs a 12 MP (4000×3000) capture with the print region, flow and vignetting, the real phone path. It fails with the original error when the old code is restored, and takes ~16 s.
 - Also checked in Chromium's worker at 12 MP: 5 frames in 5.0 s, peak heap 128 MiB, export of five 4000×3000 JPEGs.
+
+## Fix: initial corners not found on a real capture
+
+The user's raw frames (a dark print, about 14% of the photo, on a wood table) showed "Frame 4 couldn't be aligned" and corners at the image edges. Measured with the worker pipeline in Chromium on those frames. The frames aren't committed; the regression tests use synthetic look-alikes.
+
+- **Detection failed on every frame after the first:** the print was under the 20% minimum area. Lowered to 6%. Small false outlines are now rejected by a four-sided contrast check instead: the median Lab difference across each side, weakest side at least 10.
+- **The print's content and the wood grain broke up its outline.** Added Otsu masks of gray and saturation as a second candidate source, and every Canny threshold pair always runs (an early exit had taken a partial blob). About 44 ms per 480 px preview.
+- **White-bordered prints regressed** (the picture inside the border scored higher than the outer edge): an enclosing candidate up to 1.8× larger now wins over one inside it.
+- **Corners on the blend:** detection on the tight region crop failed even with these changes. The crop has frame-boundary seams and little table left. Instead, the worker detects on frame 1's full photo at 1000 px (it already did this to choose the region), and the pipeline refines that outline on the blend. Each side is refitted to the strongest nearby gradient (RANSAC line fit within 8% of the shorter side). On the real capture, frame 1's top-left corner was about 130 px off, pulled out by a bright patch on the wood. A median shift per side wasn't enough because the side was off in angle too; the line fit put all four corners on the print's corners.
+- **Frame 4 failed to align:** only 437 ORB keypoints on the dark print. The FAST threshold went from 20 to 8 (about 3000 keypoints), and all five frames are accepted.
+- **Flow refinement made real alignment worse** (residual 3 px against 0 px with the homography only, measured by NCC patch search). Flow is now rejected unless at least 30% of the trackable control points are reliable. Gaps are only filled 2 cells out, and the improvement check runs over textured pixels only, requiring 3%. On this capture, flow is now rejected.
+- **Vignetting correction is off by default.** On this capture it fitted k = 1.2 (the clamp) and nearly doubled the brightness near the frame edges. The radial model is confounded by uneven light on a real table. The dull highlights were intrinsic (frame 1 alone has its brightest 1% at 174), and auto levels handles them. It remains available as a pipeline option and is covered by tests.
+- **Result on the real frames at High:** all five frames accepted, output 1369×2055 (was 691×1035), no wood in the crop, in about 9 s in desktop Chromium.
+
