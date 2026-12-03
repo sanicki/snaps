@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { fakeSavePicker, pickedFiles } from './save-picker.ts';
 
 // Runs in the "camera" project (Chrome's fake camera). Every interaction
 // below is a key press: no clicks, taps or drags.
@@ -30,6 +31,7 @@ async function capturedCount(page: Page): Promise<number> {
 
 test('keyboard only: capture, adjust every corner, save and export', async ({ page }) => {
   test.setTimeout(150_000);
+  await fakeSavePicker(page);
   await page.goto('./#/capture');
   await expect(page.getByTestId('cv-status')).toHaveAttribute('data-state', 'ready', { timeout: 30_000 });
   await expect(page.getByTestId('camera-video')).toHaveJSProperty('readyState', 4, { timeout: 15_000 });
@@ -96,22 +98,23 @@ test('keyboard only: capture, adjust every corner, save and export', async ({ pa
   await expect(page.getByRole('radio', { name: 'Strong' })).toBeChecked();
   await expect(page.getByText('Updating…')).toHaveCount(0, { timeout: 15_000 });
 
-  await tabTo(page, /^Save to gallery$/);
-  const deviceCopy = page.waitForEvent('download', { timeout: 30_000 });
+  await tabTo(page, /^Save to Photos$/);
   await page.keyboard.press('Enter');
   const snackbar = page.getByTestId('snackbar');
-  await expect(snackbar).toContainText('Saved to gallery', { timeout: 30_000 });
-  // A JPEG copy for the phone's photos (Android lists downloads in its gallery).
-  expect((await deviceCopy).suggestedFilename()).toMatch(/^snaps-\d{8}-\d{6}\.jpg$/);
+  await expect(snackbar).toContainText('Saved to your Photos', { timeout: 30_000 });
+  // A JPEG through the save picker, opened at the Pictures folder.
+  expect(await pickedFiles(page)).toEqual([
+    expect.objectContaining({ startIn: 'pictures', type: 'image/jpeg', suggestedName: expect.stringMatching(/^snaps-\d{8}-\d{6}\.jpg$/) }),
+  ]);
 
-  // Go to the gallery through the snackbar's action.
-  await tabTo(page, /^View$/);
+  // Go to My scans through the snackbar's action.
+  await tabTo(page, /^My scans$/);
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/#\/gallery$/);
   const item = page.getByTestId('gallery-item');
   await expect(item).toHaveCount(1);
   // Rotated right, so the landscape print is now portrait.
-  const [w, h] = /(\d+) by (\d+)$/.exec((await item.getAttribute('aria-label')) ?? '')?.slice(1).map(Number) ?? [];
+  const [w, h] = /(\d+) by (\d+)/.exec((await item.textContent()) ?? '')?.slice(1).map(Number) ?? [];
   expect(h).toBeGreaterThan(w ?? Infinity);
 
   await tabTo(page, /^Scan from/);
@@ -119,8 +122,9 @@ test('keyboard only: capture, adjust every corner, save and export', async ({ pa
   const dialog = page.getByTestId('scan-dialog');
   await expect(dialog.getByRole('img')).toBeVisible();
 
-  // Downloads use the format from settings (JPEG unless changed).
-  await tabTo(page, /^Download JPEG$/);
+  await expect(dialog.getByText('In your Photos')).toBeVisible();
+  // Send: desktop Chromium can't share files, so it downloads instead.
+  await tabTo(page, /^Send to family or another app$/);
   const download = page.waitForEvent('download');
   await page.keyboard.press('Enter');
   expect((await download).suggestedFilename()).toMatch(/\.jpg$/);

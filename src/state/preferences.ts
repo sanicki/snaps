@@ -17,8 +17,8 @@ function storage(): Storage | undefined {
   }
 }
 
-/** The format for Download in the gallery; JPEG unless the user chose PNG. */
-export function getDownloadFormat(): ExportFormat {
+/** The format for saving to Photos and sending; JPEG unless the user chose PNG. */
+export function getPhotoFormat(): ExportFormat {
   try {
     return storage()?.getItem(FORMAT_KEY) === 'png' ? 'png' : 'jpeg';
   } catch {
@@ -26,7 +26,7 @@ export function getDownloadFormat(): ExportFormat {
   }
 }
 
-export function setDownloadFormat(format: ExportFormat): void {
+export function setPhotoFormat(format: ExportFormat): void {
   try {
     storage()?.setItem(FORMAT_KEY, format);
   } catch {
@@ -35,8 +35,8 @@ export function setDownloadFormat(format: ExportFormat): void {
   for (const l of listeners) l(format);
 }
 
-export function useDownloadFormat(): ExportFormat {
-  const [format, setFormat] = useState(getDownloadFormat);
+export function usePhotoFormat(): ExportFormat {
+  const [format, setFormat] = useState(getPhotoFormat);
   useEffect(() => {
     listeners.add(setFormat);
     return () => {

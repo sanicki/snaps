@@ -31,6 +31,8 @@ const ICONS = [
   'edit',
   'settings',
   'arrow_back',
+  'info',
+  'add_photo_alternate',
 ];
 
 const pkgDir = process.argv[2];

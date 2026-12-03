@@ -84,4 +84,16 @@ export interface GalleryMeta {
   readonly thumbnail: Blob;
   /** True when the scan's source is stored, so it can be reopened in Review. */
   readonly editable?: boolean;
+  /**
+   * Where a copy of this version was last put on the device, if anywhere.
+   * The app only knows it handed the image over (to the save picker, the
+   * share sheet's Save to Photos flow, or a download), not that it stayed
+   * there. Saving edits clears it, since the copy is then out of date.
+   */
+  readonly copiedTo?: PhotosCopy;
+}
+
+export interface PhotosCopy {
+  readonly to: 'photos' | 'downloads';
+  readonly at: number;
 }

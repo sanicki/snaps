@@ -664,6 +664,26 @@
   color: var(--md-sys-color-on-surface-variant);
 }
 
+/* "In your Photos" / "Not in your Photos yet": the icon carries the state
+   alongside the words, never color alone. */
+.copy-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-0-5);
+  margin: 0;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.copy-status .icon {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+
+.copy-status--done {
+  color: var(--md-sys-color-primary);
+}
+
 .continue-card {
   display: flex;
   flex-wrap: wrap;
@@ -720,6 +740,18 @@
 
 .tool-btn--danger {
   color: var(--md-sys-color-error);
+}
+
+/* The main action in the viewer: Save to Photos. */
+.tool-btn--primary {
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+}
+
+.viewer__details {
+  margin: 0;
+  padding: var(--space-1) var(--space-2) 0;
+  text-align: center;
 }
 
 .tool-btn[aria-disabled='true'] {

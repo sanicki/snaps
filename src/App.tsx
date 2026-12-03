@@ -11,7 +11,7 @@ import { CaptureView } from './views/CaptureView.tsx';
 import { GalleryView } from './views/GalleryView.tsx';
 import { ReviewView } from './views/ReviewView.tsx';
 
-const VIEW_LABELS: Record<Route, string> = { capture: 'Scan', review: 'Review', gallery: 'Gallery' };
+const VIEW_LABELS: Record<Route, string> = { capture: 'Scan', review: 'Review', gallery: 'My scans' };
 
 export function App() {
   const route = useRoute();
@@ -26,7 +26,7 @@ export function App() {
     document.title = `${VIEW_LABELS[route]} · ${brand.name}`;
   }, [route]);
 
-  // Review belongs to Scan, or to Gallery when a saved scan is being edited.
+  // Review belongs to Scan, or to My scans when a saved scan is being edited.
   const fromGallery = scan?.scanId !== undefined;
   const navRoute: Route = route === 'review' ? (fromGallery ? 'gallery' : 'capture') : route;
 
@@ -47,7 +47,7 @@ export function App() {
         <header class="top-app-bar">
           {route === 'review' && (
             // Leaves Review without discarding: an unsaved scan can be continued later.
-            <a class="icon-btn state-layer" href={routeHref(navRoute)} aria-label={fromGallery ? 'Back to gallery' : 'Back to scanning'}>
+            <a class="icon-btn state-layer" href={routeHref(navRoute)} aria-label={fromGallery ? 'Back to My scans' : 'Back to scanning'}>
               <Icon name="arrowBack" />
             </a>
           )}

@@ -141,3 +141,15 @@ On an Android phone and an iPhone, with real glossy prints (one with a ceiling l
 - [ ] No sideways scrolling on Review, Gallery or the viewer.
 - [ ] Gallery: tapping a scan opens it full screen; back closes it; Download uses the format chosen in Settings.
 - [ ] Leave a scan in Review unsaved, go to Scan: "Continue unsaved scan" returns to it; the gallery shows the same.
+
+## Save to Photos
+
+- [ ] Android Chrome: Save to Photos in Review opens the system save dialog. Note which folder it opens in (should be Pictures) and whether the file name is filled in; tap Save. The scan shows in Google Photos (Library, On this device), and My scans says "In your Photos".
+- [ ] Android: check whether Google Photos backs up that folder by default (Library, the folder, Backup). If not, note it: the copy stays on the phone.
+- [ ] Android: cancel the save dialog. The snackbar says it's kept in My scans but not in Photos yet; its Save to Photos opens the dialog again.
+- [ ] Android: the dialog can create a new file (an early Android report said it could only overwrite existing ones).
+- [ ] iPhone: Save to Photos shows "One more step"; its button opens the share sheet, and Save Image puts the scan in Photos. My scans says "In your Photos".
+- [ ] iPhone: in My scans, a scan's Save to Photos opens the share sheet straight away.
+- [ ] Send opens the share sheet (Google Photos, Messages, email are listed) on both phones.
+- [ ] Edit a saved scan and save it: My scans has one scan, and Photos has a second copy with the change.
+- [ ] Hand the phone to someone who hasn't seen the app: can they get a scan into their Photos without help?

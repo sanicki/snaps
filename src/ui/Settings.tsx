@@ -9,7 +9,7 @@ import { WORKING_EDGES, type CaptureController, type CaptureState } from '../cap
 import { formatBytes, type ExportFormat } from '../gallery/export.ts';
 import { getCvClient, type CvLoadState } from '../lib/cv-client.ts';
 import { getCaptureLog } from '../state/capture-log.ts';
-import { setDownloadFormat, useDownloadFormat } from '../state/preferences.ts';
+import { setPhotoFormat, usePhotoFormat } from '../state/preferences.ts';
 import { storageInfo, type StorageInfo } from '../storage/gallery.ts';
 import { applyThemeMode, loadThemeMode, saveThemeMode, THEME_MODES, type ThemeMode } from '../theme/theme-mode.ts';
 import { announce } from './announcer.ts';
@@ -77,7 +77,7 @@ function SettingsDialog({ open, onClose, capture }: { readonly open: boolean; re
   const [engine, setEngine] = useState<CvLoadState>(() => getCvClient().state);
   const [theme, setTheme] = useState<ThemeMode>(() => loadThemeMode(safeStorage()));
   const [storage, setStorage] = useState<StorageInfo | undefined>();
-  const format = useDownloadFormat();
+  const format = usePhotoFormat();
 
   useEffect(() => getCvClient().subscribe(setEngine), []);
   useEffect(() => {
@@ -191,17 +191,18 @@ function SettingsDialog({ open, onClose, capture }: { readonly open: boolean; re
       </fieldset>
 
       <fieldset class="settings__section">
-        <legend class="title-small">Download format</legend>
+        <legend class="title-small">Photo format</legend>
+        <p class="body-small on-surface-variant">For Save to Photos and Send.</p>
         {(['jpeg', 'png'] as const satisfies readonly ExportFormat[]).map((f) => (
           <label key={f} class="radio state-layer">
             <input
               type="radio"
-              name="download-format"
+              name="photo-format"
               value={f}
               checked={format === f}
               onChange={() => {
-                setDownloadFormat(f);
-                announce(`Downloads will be ${f === 'png' ? 'PNG' : 'JPEG'}`);
+                setPhotoFormat(f);
+                announce(`Photos will be saved as ${f === 'png' ? 'PNG' : 'JPEG'}`);
               }}
             />
             <span class="body-large">{f === 'png' ? 'PNG (lossless, larger)' : 'JPEG (smaller)'}</span>
